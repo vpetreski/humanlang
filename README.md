@@ -84,7 +84,7 @@ AI-generated interpreters, each built from nothing but `SPEC.md` and `tests.yaml
 | **[Kotlin](kotlin/)** | JVM / OOP+FP | 1,332 | Single file | `kotlinc humanlang.kt -include-runtime -d humanlang.jar` |
 | **[Rust](rust/)** | Systems / Ownership | 2,103 | 6 modules | `cargo build --release` |
 | **[OCaml](ocaml/)** | Functional / ADTs | 1,429 | Single file | `ocamlopt -o humanlang humanlang.ml` |
-| **[Zig](zig/)** | Manual memory / Zero overhead | 1,741 | Single file | `zig build -Doptimize=ReleaseSafe` |
+| **[Zig](zig/)** | Manual memory / Zero overhead | 1,741 | Single file | `zig build -Doptimize=ReleaseSafe` (Zig 0.15) |
 | **[Haskell](haskell/)** | Pure lazy functional | 1,243 | Single file | `ghc -O2 -o humanlang Main.hs` |
 | **[ARM64 Assembly](asm/)** | Raw machine instructions | 5,271 | Single file | `cc -o humanlang humanlang.s` |
 

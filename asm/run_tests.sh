@@ -6,10 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INTERP="$SCRIPT_DIR/humanlang"
 TESTS_FILE="$SCRIPT_DIR/../tests.yaml"
 
-if [ ! -f "$INTERP" ]; then
-    echo "Building..."
-    cc -o "$INTERP" "$SCRIPT_DIR/humanlang.s"
-fi
+echo "Building..."
+cc -o "$INTERP" "$SCRIPT_DIR/humanlang.s"
 
 python3 - "$INTERP" "$TESTS_FILE" << 'PYEOF'
 import sys, yaml, subprocess, tempfile, os
@@ -71,4 +69,5 @@ if errors:
     print("\nFailures:")
     for e in errors:
         print(e)
+    sys.exit(1)
 PYEOF

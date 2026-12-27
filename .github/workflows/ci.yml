@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: ${{ matrix.language }}
+    runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+          - language: typescript
+          - language: rust
+          - language: kotlin
+          - language: ocaml
+          - language: zig
+          - language: haskell
+          # Mach-O assembly with the Apple ARM64 calling convention: Apple silicon only.
+          - language: asm
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install OCaml
+        if: matrix.language == 'ocaml'
+        run: sudo apt-get update && sudo apt-get install -y ocaml-nox
+
+      # Zig breaks its standard library between minor versions; main.zig targets 0.15.
+      - name: Install Zig
+        if: matrix.language == 'zig'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Install PyYAML
+        if: matrix.language == 'asm'
+        run: python3 -m pip install --break-system-packages pyyaml
+
+      - name: Build and run tests.yaml
+        run: bash ${{ matrix.language }}/run_tests.sh
