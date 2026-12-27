@@ -892,7 +892,7 @@ tests:
 
   - name: "many otherwise if branches"
     program: |
-      set x to 20
+      set x to 25
       if x is equal to 0:
           print 0
       otherwise if x is equal to 1:
@@ -935,8 +935,18 @@ tests:
           print 19
       otherwise if x is equal to 20:
           print 20
+      otherwise if x is equal to 21:
+          print 21
+      otherwise if x is equal to 22:
+          print 22
+      otherwise if x is equal to 23:
+          print 23
+      otherwise if x is equal to 24:
+          print 24
+      otherwise if x is equal to 25:
+          print 25
     output: |
-      20
+      25
 
   - name: "long list joined with a string"
     program: |
