@@ -49,8 +49,10 @@ tests:
   - name: "print empty string"
     program: |
       print ""
+      print "after"
     output: |
 
+      after
 
   # === VARIABLES ===
 
