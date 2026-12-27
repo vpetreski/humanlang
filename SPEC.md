@@ -371,21 +371,26 @@ Functions must be defined before they are called. Recursion is supported.
 
 ## Error Handling
 
-humanlang has no try/catch mechanism. Runtime errors halt the program and print an error message to stderr. The format is:
+humanlang has no try/catch mechanism. A runtime error halts the program: output printed before it stays on stdout, a message goes to stderr, and the interpreter exits with a non-zero status. The format is:
 
 ```
 Error on line N: description
 ```
+
+`N` is the line of the statement that failed. For an error inside a function that is the line in the function body, not the line of the call; for `otherwise if` it is the line of that condition. The wording of the description is up to the implementation.
 
 Common runtime errors:
 - Division by zero
 - Invalid type conversion
 - Index out of bounds
 - Accessing first/last of empty list
+- Using an undefined variable
 - Calling undefined function
 - Wrong number of arguments
+- Arithmetic on a value that is not a number
 - Non-boolean condition in `if`/`while`
-- Using `stop`/`skip` outside a loop
+- Non-boolean operand of `and`/`or`/`not`
+- Using `stop`/`skip` outside a loop. A function body starts outside any loop, even when the call is inside one.
 
 ---
 
@@ -466,11 +471,17 @@ The file `tests.yaml` contains structured test cases. Each test specifies a huma
     expected stdout here
 ```
 
+A case that must end in a runtime error also has the line it is reported on:
+```yaml
+  error_line: 2
+```
+`output` then holds what the program prints before the error.
+
 An implementation passes if, for every test case, running the program produces output that matches exactly (byte-for-byte, including trailing newlines).
 
 **To generate tests in your target language:**
 1. Parse `tests.yaml`
-2. For each test: write the program to a temp file, run the interpreter, compare stdout to expected output
+2. For each test: write the program to a temp file, run the interpreter, compare stdout to expected output and, for `error_line`, the start of stderr
 3. Report pass/fail with test names
 
 ---

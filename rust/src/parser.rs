@@ -101,11 +101,12 @@ impl Parser {
         loop {
             self.skip_newlines();
             if self.check(Token::OtherwiseIf) {
+                let line = self.current_line();
                 self.advance();
                 let cond = self.parse_expression()?;
                 self.expect(Token::Colon)?;
                 let blk = self.parse_block()?;
-                otherwise_ifs.push((cond, blk));
+                otherwise_ifs.push((line, cond, blk));
             } else if self.check(Token::Otherwise) {
                 self.advance();
                 self.expect(Token::Colon)?;

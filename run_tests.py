@@ -4,8 +4,13 @@
 Usage: run_tests.py COMMAND [ARG...]
 
 COMMAND is how to start the interpreter; the path of a .hl file is appended to
-it. A case passes when the interpreter exits 0 and its stdout matches the
-expected output byte for byte, as SPEC.md requires. Needs only Python 3.
+it. A case passes when stdout matches the expected output byte for byte and:
+
+- without error_line, the interpreter exits 0;
+- with "error_line: N", it exits with another status and the first line of
+  stderr starts with "Error on line N: ". The description is not compared.
+
+Needs only Python 3.
 """
 
 import os
@@ -38,6 +43,9 @@ def load_cases(path):
             cases.append({"name": line[len('  - name: "'):-1]})
             continue
         key, _, value = text.partition(": ")
+        if cases and line == f"    error_line: {value}" and value.isdigit():
+            cases[-1]["error_line"] = int(value)
+            continue
         if not cases or line != f"    {key}: {value}" or key not in ("program", "output") or value != "|":
             raise ValueError(f"{path.name}:{i}: cannot parse {line!r}")
         block = []
@@ -61,10 +69,18 @@ def run_case(command, directory, number, case):
         result = subprocess.run([*command, str(program)], capture_output=True, timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return f"no result after {TIMEOUT_SECONDS} s"
-    if result.returncode == 0 and result.stdout == case["output"].encode():
+    line = case.get("error_line")
+    if line is None:
+        expected_end, ended_well = "exit status 0", result.returncode == 0
+    else:
+        prefix = f"Error on line {line}: "
+        expected_end = f"a positive exit status, stderr: {prefix!r}..."
+        ended_well = result.returncode > 0 and result.stderr.startswith(prefix.encode())
+    if ended_well and result.stdout == case["output"].encode():
         return None
     return (
         f"expected: {case['output']!r}\n"
+        f"          {expected_end}\n"
         f"actual:   {result.stdout.decode(errors='replace')!r}\n"
         f"exit status {result.returncode}, stderr: {result.stderr.decode(errors='replace').strip()!r}"
     )

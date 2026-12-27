@@ -142,6 +142,7 @@ pub struct Interpreter {
     scope: Scope,
     functions: HashMap<String, FuncDef>,
     in_loop: usize, // nesting depth
+    line: usize,    // of the statement being executed
 }
 
 impl Interpreter {
@@ -150,15 +151,20 @@ impl Interpreter {
             scope: Scope::new(),
             functions: HashMap::new(),
             in_loop: 0,
+            line: 0,
         }
+    }
+
+    fn error(&self, message: &str) -> String {
+        format!("Error on line {}: {}", self.line, message)
     }
 
     pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), String> {
         match self.exec_stmts(stmts)? {
             Signal::None => Ok(()),
             Signal::Return(_) => Ok(()),
-            Signal::Stop => Err("Error: 'stop' used outside of a loop".to_string()),
-            Signal::Skip => Err("Error: 'skip' used outside of a loop".to_string()),
+            Signal::Stop => Err(self.error("'stop' used outside of a loop")),
+            Signal::Skip => Err(self.error("'skip' used outside of a loop")),
         }
     }
 
@@ -174,6 +180,7 @@ impl Interpreter {
     }
 
     fn exec_stmt(&mut self, stmt: &Stmt) -> Result<Signal, String> {
+        self.line = stmt.line();
         match stmt {
             Stmt::Print { expr, line: _ } => {
                 let val = self.eval_expr(expr)?;
@@ -196,21 +203,22 @@ impl Interpreter {
                         items.borrow_mut().push(val);
                         Ok(Signal::None)
                     }
-                    _ => Err(format!("Error on line {}: '{}' is not a list", line, list_name)),
+                    _ => Err(self.error(&format!("'{}' is not a list", list_name))),
                 }
             }
 
-            Stmt::If { condition, body, otherwise_ifs, otherwise, line } => {
+            Stmt::If { condition, body, otherwise_ifs, otherwise, line: _ } => {
                 let cond_val = self.eval_expr(condition)?;
-                let cond_bool = self.expect_bool(&cond_val, *line)?;
+                let cond_bool = self.expect_bool(&cond_val)?;
 
                 if cond_bool {
                     return self.exec_stmts(body);
                 }
 
-                for (oi_cond, oi_body) in otherwise_ifs {
+                for (oi_line, oi_cond, oi_body) in otherwise_ifs {
+                    self.line = *oi_line;
                     let oi_val = self.eval_expr(oi_cond)?;
-                    let oi_bool = self.expect_bool(&oi_val, *line)?;
+                    let oi_bool = self.expect_bool(&oi_val)?;
                     if oi_bool {
                         return self.exec_stmts(oi_body);
                     }
@@ -226,8 +234,9 @@ impl Interpreter {
             Stmt::While { condition, body, line } => {
                 self.in_loop += 1;
                 loop {
+                    self.line = *line;
                     let cond_val = self.eval_expr(condition)?;
-                    let cond_bool = self.expect_bool(&cond_val, *line)?;
+                    let cond_bool = self.expect_bool(&cond_val)?;
                     if !cond_bool {
                         break;
                     }
@@ -390,7 +399,7 @@ impl Interpreter {
                 let val = self.eval_expr(expr)?;
                 match val {
                     Value::Number(n) => Ok(Value::Number(-n)),
-                    _ => Err("Error: 'negative' requires a number".to_string()),
+                    _ => Err(self.error("'negative' requires a number")),
                 }
             }
 
@@ -408,10 +417,10 @@ impl Interpreter {
                         let rv = self.eval_expr(right)?;
                         match rv {
                             Value::Bool(_) => Ok(rv),
-                            _ => Err("Error: 'and' requires boolean operands".to_string()),
+                            _ => Err(self.error("'and' requires boolean operands")),
                         }
                     }
-                    _ => Err("Error: 'and' requires boolean operands".to_string()),
+                    _ => Err(self.error("'and' requires boolean operands")),
                 }
             }
 
@@ -423,10 +432,10 @@ impl Interpreter {
                         let rv = self.eval_expr(right)?;
                         match rv {
                             Value::Bool(_) => Ok(rv),
-                            _ => Err("Error: 'or' requires boolean operands".to_string()),
+                            _ => Err(self.error("'or' requires boolean operands")),
                         }
                     }
-                    _ => Err("Error: 'or' requires boolean operands".to_string()),
+                    _ => Err(self.error("'or' requires boolean operands")),
                 }
             }
 
@@ -434,7 +443,7 @@ impl Interpreter {
                 let val = self.eval_expr(expr)?;
                 match val {
                     Value::Bool(b) => Ok(Value::Bool(!b)),
-                    _ => Err("Error: 'not' requires a boolean operand".to_string()),
+                    _ => Err(self.error("'not' requires a boolean operand")),
                 }
             }
 
@@ -456,7 +465,7 @@ impl Interpreter {
                         let found = items.iter().any(|item| *item == rv);
                         Ok(Value::Bool(found))
                     }
-                    _ => Err("Error: 'contains' requires a string or list".to_string()),
+                    _ => Err(self.error("'contains' requires a string or list")),
                 }
             }
 
@@ -464,7 +473,7 @@ impl Interpreter {
                 let val = self.eval_expr(expr)?;
                 match val {
                     Value::Str(s) => Ok(Value::Str(s.to_uppercase())),
-                    _ => Err("Error: 'uppercase of' requires a string".to_string()),
+                    _ => Err(self.error("'uppercase of' requires a string")),
                 }
             }
 
@@ -472,7 +481,7 @@ impl Interpreter {
                 let val = self.eval_expr(expr)?;
                 match val {
                     Value::Str(s) => Ok(Value::Str(s.to_lowercase())),
-                    _ => Err("Error: 'lowercase of' requires a string".to_string()),
+                    _ => Err(self.error("'lowercase of' requires a string")),
                 }
             }
 
@@ -481,7 +490,7 @@ impl Interpreter {
                 match val {
                     Value::Str(s) => Ok(Value::Number(s.chars().count() as f64)),
                     Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
-                    _ => Err("Error: 'length of' requires a string or list".to_string()),
+                    _ => Err(self.error("'length of' requires a string or list")),
                 }
             }
 
@@ -491,9 +500,9 @@ impl Interpreter {
                     Value::List(items) => {
                         let items = items.borrow();
                         items.first().cloned()
-                            .ok_or_else(|| "Error: 'first of' on empty list".to_string())
+                            .ok_or_else(|| self.error("'first of' on empty list"))
                     }
-                    _ => Err("Error: 'first of' requires a list".to_string()),
+                    _ => Err(self.error("'first of' requires a list")),
                 }
             }
 
@@ -503,9 +512,9 @@ impl Interpreter {
                     Value::List(items) => {
                         let items = items.borrow();
                         items.last().cloned()
-                            .ok_or_else(|| "Error: 'last of' on empty list".to_string())
+                            .ok_or_else(|| self.error("'last of' on empty list"))
                     }
-                    _ => Err("Error: 'last of' requires a list".to_string()),
+                    _ => Err(self.error("'last of' requires a list")),
                 }
             }
 
@@ -514,18 +523,18 @@ impl Interpreter {
                 let list_val = self.eval_expr(list)?;
                 let idx = match idx_val {
                     Value::Number(n) => n as i64,
-                    _ => return Err("Error: item index must be a number".to_string()),
+                    _ => return Err(self.error("item index must be a number")),
                 };
                 match list_val {
                     Value::List(items) => {
                         let items = items.borrow();
                         if idx < 0 || idx as usize >= items.len() {
-                            Err(format!("Error: index {} out of bounds for list of length {}", idx, items.len()))
+                            Err(self.error(&format!("index {} out of bounds for list of length {}", idx, items.len())))
                         } else {
                             Ok(items[idx as usize].clone())
                         }
                     }
-                    _ => Err("Error: 'item ... of' requires a list".to_string()),
+                    _ => Err(self.error("'item ... of' requires a list")),
                 }
             }
 
@@ -536,11 +545,11 @@ impl Interpreter {
 
                 let from_idx = match from_val {
                     Value::Number(n) => n as usize,
-                    _ => return Err("Error: slice indices must be numbers".to_string()),
+                    _ => return Err(self.error("slice indices must be numbers")),
                 };
                 let to_idx = match to_val {
                     Value::Number(n) => n as usize,
-                    _ => return Err("Error: slice indices must be numbers".to_string()),
+                    _ => return Err(self.error("slice indices must be numbers")),
                 };
 
                 match val {
@@ -558,7 +567,7 @@ impl Interpreter {
                         let sliced: Vec<Value> = items[start..end].to_vec();
                         Ok(Value::List(Rc::new(RefCell::new(sliced))))
                     }
-                    _ => Err("Error: 'slice of' requires a string or list".to_string()),
+                    _ => Err(self.error("'slice of' requires a string or list")),
                 }
             }
 
@@ -582,21 +591,21 @@ impl Interpreter {
                     BinOpKind::Times => Ok(Value::Number(a * b)),
                     BinOpKind::DividedBy => {
                         if *b == 0.0 {
-                            Err("Error: division by zero".to_string())
+                            Err(self.error("division by zero"))
                         } else {
                             Ok(Value::Number(a / b))
                         }
                     }
                     BinOpKind::Modulo => {
                         if *b == 0.0 {
-                            Err("Error: division by zero".to_string())
+                            Err(self.error("division by zero"))
                         } else {
                             Ok(Value::Number(a % b))
                         }
                     }
                 }
             }
-            _ => Err(format!("Error: arithmetic requires numbers, got {} and {}", left.type_name(), right.type_name())),
+            _ => Err(self.error(&format!("arithmetic requires numbers, got {} and {}", left.type_name(), right.type_name()))),
         }
     }
 
@@ -626,7 +635,7 @@ impl Interpreter {
                         };
                         Ok(Value::Bool(result))
                     }
-                    _ => Err(format!("Error: cannot compare {} with {}", left.type_name(), right.type_name())),
+                    _ => Err(self.error(&format!("cannot compare {} with {}", left.type_name(), right.type_name()))),
                 }
             }
         }
@@ -639,11 +648,11 @@ impl Interpreter {
                     Value::Number(_) => Ok(val),
                     Value::Str(s) => {
                         let n: f64 = s.parse()
-                            .map_err(|_| format!("Error: cannot convert '{}' to number", s))?;
+                            .map_err(|_| self.error(&format!("cannot convert '{}' to number", s)))?;
                         Ok(Value::Number(n))
                     }
                     Value::Bool(b) => Ok(Value::Number(if b { 1.0 } else { 0.0 })),
-                    _ => Err(format!("Error: cannot convert {} to number", val.type_name())),
+                    _ => Err(self.error(&format!("cannot convert {} to number", val.type_name()))),
                 }
             }
             TypeName::StringT => {
@@ -696,8 +705,9 @@ impl Interpreter {
         // Execute function body
         let result = self.exec_stmts(&func.body);
 
-        // Restore loop counter
+        // Restore loop counter and line
         self.in_loop = old_in_loop;
+        self.line = line;
 
         // Restore scope
         let inner = std::mem::replace(&mut self.scope, Scope::new());
@@ -711,10 +721,10 @@ impl Interpreter {
         }
     }
 
-    fn expect_bool(&self, val: &Value, line: usize) -> Result<bool, String> {
+    fn expect_bool(&self, val: &Value) -> Result<bool, String> {
         match val {
             Value::Bool(b) => Ok(*b),
-            _ => Err(format!("Error on line {}: condition must be a boolean, got {}", line, val.type_name())),
+            _ => Err(self.error(&format!("condition must be a boolean, got {}", val.type_name()))),
         }
     }
 }

@@ -20,7 +20,7 @@ pub enum Stmt {
     If {
         condition: Expr,
         body: Vec<Stmt>,
-        otherwise_ifs: Vec<(Expr, Vec<Stmt>)>,
+        otherwise_ifs: Vec<(usize, Expr, Vec<Stmt>)>, // line, condition, body
         otherwise: Option<Vec<Stmt>>,
         line: usize,
     },
@@ -67,6 +67,26 @@ pub enum Stmt {
         expr: Expr,
         line: usize,
     },
+}
+
+impl Stmt {
+    pub fn line(&self) -> usize {
+        match self {
+            Stmt::Print { line, .. }
+            | Stmt::Set { line, .. }
+            | Stmt::Append { line, .. }
+            | Stmt::If { line, .. }
+            | Stmt::While { line, .. }
+            | Stmt::ForEach { line, .. }
+            | Stmt::ForFrom { line, .. }
+            | Stmt::Repeat { line, .. }
+            | Stmt::Define { line, .. }
+            | Stmt::Return { line, .. }
+            | Stmt::Stop { line }
+            | Stmt::Skip { line }
+            | Stmt::ExprStmt { line, .. } => *line,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

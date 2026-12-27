@@ -307,10 +307,11 @@ sealed class ASTNode
 data class PrintStmt(val expr: ASTNode, val line: Int) : ASTNode()
 data class SetStmt(val name: String, val expr: ASTNode, val line: Int) : ASTNode()
 data class AppendStmt(val expr: ASTNode, val listName: String, val line: Int) : ASTNode()
+data class ElseIfClause(val condition: ASTNode, val body: List<ASTNode>, val line: Int)
 data class IfStmt(
     val condition: ASTNode,
     val body: List<ASTNode>,
-    val elseIfClauses: List<Pair<ASTNode, List<ASTNode>>>,
+    val elseIfClauses: List<ElseIfClause>,
     val elseBody: List<ASTNode>?,
     val line: Int
 ) : ASTNode()
@@ -477,15 +478,15 @@ class Parser(private val tokens: List<Token>) {
         val line = expect(TokenType.IF).line
         val condition = parseExpression()
         val body = parseBlock()
-        val elseIfClauses = mutableListOf<Pair<ASTNode, List<ASTNode>>>()
+        val elseIfClauses = mutableListOf<ElseIfClause>()
         var elseBody: List<ASTNode>? = null
 
         skipNewlines()
         while (peekType() == TokenType.OTHERWISE_IF) {
-            advance()
+            val elseIfLine = advance().line
             val elseIfCond = parseExpression()
             val elseIfBody = parseBlock()
-            elseIfClauses.add(Pair(elseIfCond, elseIfBody))
+            elseIfClauses.add(ElseIfClause(elseIfCond, elseIfBody, elseIfLine))
             skipNewlines()
         }
         if (peekType() == TokenType.OTHERWISE) {
@@ -957,10 +958,10 @@ class Interpreter {
                     executeBlock(stmt.body, env)
                 } else {
                     var handled = false
-                    for ((elseIfCond, elseIfBody) in stmt.elseIfClauses) {
+                    for ((elseIfCond, elseIfBody, elseIfLine) in stmt.elseIfClauses) {
                         val elseIfVal = evaluate(elseIfCond, env)
                         if (elseIfVal !is Boolean) {
-                            throw RuntimeError("Error on line ${stmt.line}: condition must be a boolean")
+                            throw RuntimeError("Error on line ${elseIfLine}: condition must be a boolean")
                         }
                         if (elseIfVal) {
                             executeBlock(elseIfBody, env)
@@ -1205,11 +1206,16 @@ class Interpreter {
         for (i in func.params.indices) {
             funcEnv.set(func.params[i], evaluate(node.args[i], env))
         }
+        // The body starts outside any loop, even when the call is inside one.
+        val callerInLoop = inLoop
+        inLoop = 0
         return try {
             executeBlock(func.body, funcEnv)
             null
         } catch (e: ReturnSignal) {
             e.value
+        } finally {
+            inLoop = callerInLoop
         }
     }
 
