@@ -768,3 +768,181 @@ tests:
       print evens
     output: |
       [2, 4, 6, 8]
+
+  - name: "long program and long block"
+    program: |
+      set n to 0
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      set n to n plus 1
+      print n
+      set total to 0
+      repeat 2 times:
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+          set total to total plus 1
+      print total
+    output: |
+      70
+      80
+
+  - name: "many otherwise if branches"
+    program: |
+      set x to 20
+      if x is equal to 0:
+          print 0
+      otherwise if x is equal to 1:
+          print 1
+      otherwise if x is equal to 2:
+          print 2
+      otherwise if x is equal to 3:
+          print 3
+      otherwise if x is equal to 4:
+          print 4
+      otherwise if x is equal to 5:
+          print 5
+      otherwise if x is equal to 6:
+          print 6
+      otherwise if x is equal to 7:
+          print 7
+      otherwise if x is equal to 8:
+          print 8
+      otherwise if x is equal to 9:
+          print 9
+      otherwise if x is equal to 10:
+          print 10
+      otherwise if x is equal to 11:
+          print 11
+      otherwise if x is equal to 12:
+          print 12
+      otherwise if x is equal to 13:
+          print 13
+      otherwise if x is equal to 14:
+          print 14
+      otherwise if x is equal to 15:
+          print 15
+      otherwise if x is equal to 16:
+          print 16
+      otherwise if x is equal to 17:
+          print 17
+      otherwise if x is equal to 18:
+          print 18
+      otherwise if x is equal to 19:
+          print 19
+      otherwise if x is equal to 20:
+          print 20
+    output: |
+      20
+
+  - name: "long list joined with a string"
+    program: |
+      set items to []
+      repeat 900 times:
+          append 123456 to items
+      print length of ("" joined with items)
+    output: |
+      7200
