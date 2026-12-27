@@ -8,7 +8,7 @@ BINARY="$SCRIPT_DIR/zig-out/bin/humanlang"
 # Build
 echo "Building humanlang (Zig)..."
 cd "$SCRIPT_DIR"
-zig build -Doptimize=ReleaseSafe 2>&1
+zig build -Doptimize=ReleaseSafe 2>&1 || exit 1
 echo ""
 
 if [ ! -f "$BINARY" ]; then
