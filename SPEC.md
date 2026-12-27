@@ -152,6 +152,8 @@ print [1, 2, 3]
 
 A number is printed as an integer if it has no fractional part: `10.0` prints as `10`.
 
+Numbers are 64-bit floating point (IEEE 754 double). An integer prints with all of its digits, however large, and never with an exponent: `100000000000 times 100000000000` prints `10000000000000000000000`. A value that is zero, or rounds to zero, prints as `0`, never `-0`.
+
 ---
 
 ## Expressions

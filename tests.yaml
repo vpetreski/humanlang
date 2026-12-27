@@ -55,6 +55,28 @@ tests:
 
       after
 
+  - name: "print large integers"
+    program: |
+      print 100000000000 times 100000000000
+      print 0 minus 9007199254740992 times 1024
+      print "big: " joined with (9007199254740992 times 1048576)
+      print [10000000000 times 1000000000000]
+    output: |
+      10000000000000000000000
+      -9223372036854775808
+      big: 9444732965739290427392
+      [10000000000000000000000]
+
+  - name: "print never shows negative zero"
+    program: |
+      print 0 times (0 minus 1)
+      print 0 minus 0.0000001
+      print 0 minus 0.5
+    output: |
+      0
+      0
+      -0.5
+
   # === VARIABLES ===
 
   - name: "set and print variable"

@@ -1303,11 +1303,11 @@ class Interpreter {
         fun formatValue(value: Any?): String = when (value) {
             null -> "nothing"
             is Double -> {
-                if (value == value.toLong().toDouble() && !value.isInfinite() && !value.isNaN()) {
-                    value.toLong().toString()
+                if (value % 1.0 == 0.0) {
+                    java.math.BigDecimal(value).toPlainString()
                 } else {
                     val formatted = "%.6f".format(value)
-                    formatted.trimEnd('0').trimEnd('.')
+                    formatted.trimEnd('0').trimEnd('.').let { if (it == "-0") "0" else it }
                 }
             }
             is Boolean -> value.toString()
