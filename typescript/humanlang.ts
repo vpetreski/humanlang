@@ -1429,7 +1429,7 @@ function formatValue(val: Value): string {
     case "boolean":
       return val.value ? "true" : "false";
     case "list":
-      return "[" + val.value.map(formatValue).join(", ") + "]";
+      return "[" + val.value.map((v) => (v.type === "string" ? `"${v.value}"` : formatValue(v))).join(", ") + "]";
     case "nothing":
       return "nothing";
     case "function":

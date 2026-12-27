@@ -916,7 +916,7 @@ def format_value(val):
     if isinstance(val, str):
         return val
     if isinstance(val, list):
-        parts = [format_value(v) for v in val]
+        parts = [f'"{v}"' if isinstance(v, str) else format_value(v) for v in val]
         return '[' + ', '.join(parts) + ']'
     return str(val)
 

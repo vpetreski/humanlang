@@ -696,6 +696,20 @@ tests:
     output: |
       15
 
+  - name: "strings are quoted inside lists"
+    program: |
+      print ["a", 1, true, nothing, [], ["b", ["c"]]]
+      print "list: " joined with ["a", "1, 2"]
+      print ["say \"hi\""]
+      print (["a"]) as string
+      print item 0 of ["a"]
+    output: |
+      ["a", 1, true, nothing, [], ["b", ["c"]]]
+      list: ["a", "1, 2"]
+      ["say "hi""]
+      ["a"]
+      a
+
   # === TYPE CONVERSION ===
 
   - name: "string to number"
