@@ -147,8 +147,10 @@ print [1, 2, 3]
 | number (decimal) | Up to 6 decimal places, no trailing zeros | `3.14`, `0.333333` |
 | string | Raw text, no quotes | `hello` |
 | boolean | Lowercase | `true`, `false` |
-| list | Bracket notation | `[1, 2, 3]` |
+| list | Bracket notation, strings in double quotes | `[1, 2, 3]`, `["a", 1]` |
 | nothing | The word | `nothing` |
+
+A string inside a list is quoted at every depth, so `["1, 2"]` and `[1, 2]` look different. Its characters are printed as they are, without escapes. `joined with` and `as string` format a list the same way.
 
 A number is printed as an integer if it has no fractional part: `10.0` prints as `10`.
 

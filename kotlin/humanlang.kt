@@ -1312,7 +1312,7 @@ class Interpreter {
             }
             is Boolean -> value.toString()
             is String -> value
-            is List<*> -> "[${value.joinToString(", ") { formatValue(it) }}]"
+            is List<*> -> value.joinToString(", ", "[", "]") { if (it is String) "\"$it\"" else formatValue(it) }
             else -> value.toString()
         }
     }
