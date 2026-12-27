@@ -1505,11 +1505,10 @@ class HumanlangError extends Error {
 
 class Interpreter {
   private globals: Environment = new Environment();
-  private output: string[] = [];
   private functions: Map<string, Value & { type: "function" }> = new Map();
   private inLoop: number = 0;
 
-  run(program: Stmt[]): string {
+  run(program: Stmt[]): void {
     try {
       this.executeBlock(program, this.globals);
     } catch (e) {
@@ -1522,7 +1521,6 @@ class Interpreter {
       }
       throw e;
     }
-    return this.output.join("");
   }
 
   private executeBlock(stmts: Stmt[], env: Environment): void {
@@ -1584,7 +1582,7 @@ class Interpreter {
 
   private executePrint(stmt: PrintStmt, env: Environment): void {
     const val = this.evaluate(stmt.expr, env);
-    this.output.push(formatValue(val) + "\n");
+    process.stdout.write(formatValue(val) + "\n");
   }
 
   private executeSet(stmt: SetStmt, env: Environment): void {
@@ -1606,7 +1604,7 @@ class Interpreter {
     for (const elseIf of stmt.elseIfs) {
       const elseIfCond = this.evaluate(elseIf.condition, env);
       if (elseIfCond.type !== "boolean") {
-        throw new HumanlangError(stmt.line, "Condition must be a boolean");
+        throw new HumanlangError(elseIf.condition.line, "Condition must be a boolean");
       }
       if (elseIfCond.value) {
         this.executeBlock(elseIf.body, env);
@@ -1771,6 +1769,9 @@ class Interpreter {
       funcEnv.set(func.params[i], args[i]);
     }
 
+    // The body starts outside any loop, even when the call is inside one.
+    const callerInLoop = this.inLoop;
+    this.inLoop = 0;
     try {
       this.executeBlock(func.body, funcEnv);
     } catch (e) {
@@ -1778,6 +1779,8 @@ class Interpreter {
         return e.value;
       }
       throw e;
+    } finally {
+      this.inLoop = callerInLoop;
     }
 
     return { type: "nothing" };
@@ -2182,8 +2185,7 @@ function main(): void {
   }
 
   const interpreter = new Interpreter();
-  const output = interpreter.run(ast);
-  process.stdout.write(output);
+  interpreter.run(ast);
 }
 
 main();

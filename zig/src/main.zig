@@ -534,11 +534,17 @@ const Expr = union(enum) {
 };
 
 const ElseIfBranch = struct {
+    line: usize,
     condition: *Expr,
     body: []const *Stmt,
 };
 
-const Stmt = union(enum) {
+const Stmt = struct {
+    line: usize,
+    kind: StmtKind,
+};
+
+const StmtKind = union(enum) {
     print_stmt: *Expr,
     set_stmt: struct { name: []const u8, value: *Expr },
     append_stmt: struct { value: *Expr, target: []const u8 },
@@ -619,9 +625,10 @@ const Parser = struct {
         return p;
     }
 
-    fn mkStmt(self: *Parser, s: Stmt) !*Stmt {
+    // parseStmt fills in the line.
+    fn mkStmt(self: *Parser, kind: StmtKind) !*Stmt {
         const p = try self.alloc.create(Stmt);
-        p.* = s;
+        p.* = .{ .line = 0, .kind = kind };
         return p;
     }
 
@@ -654,6 +661,13 @@ const Parser = struct {
     }
 
     fn parseStmt(self: *Parser) ParseError!*Stmt {
+        const line = self.cur().line;
+        const stmt = try self.parseStmtKind();
+        stmt.line = line;
+        return stmt;
+    }
+
+    fn parseStmtKind(self: *Parser) ParseError!*Stmt {
         return switch (self.peek()) {
             .print => self.parsePrint(),
             .set => self.parseSet(),
@@ -721,12 +735,12 @@ const Parser = struct {
 
         self.skipNl();
         while (self.peek() == .otherwise_if) {
-            self.pos += 1;
+            const line = self.advance().line;
             const ec = try self.parseExpr();
             _ = try self.expect(.colon);
             self.eatNl();
             const eb = try self.parseBlock();
-            try elseifs.append(self.alloc, .{ .condition = ec, .body = eb });
+            try elseifs.append(self.alloc, .{ .line = line, .condition = ec, .body = eb });
             self.skipNl();
         }
 
@@ -1183,6 +1197,7 @@ const Interpreter = struct {
     global: Env,
     list_arena: std.ArrayList(*std.ArrayList(Value)),
     str_arena: std.ArrayList([]u8),
+    line: usize, // of the statement being executed
 
     fn init(alloc: Allocator) Interpreter {
         return .{
@@ -1191,6 +1206,7 @@ const Interpreter = struct {
             .global = Env.init(alloc, null),
             .list_arena = .empty,
             .str_arena = .empty,
+            .line = 0,
         };
     }
 
@@ -1225,8 +1241,8 @@ const Interpreter = struct {
         std.fs.File.stdout().writeAll(s) catch {};
     }
 
-    fn die(_: *Interpreter, comptime fmt: []const u8, args: anytype) noreturn {
-        std.debug.print("Error: " ++ fmt ++ "\n", args);
+    fn die(self: *Interpreter, comptime fmt: []const u8, args: anytype) noreturn {
+        std.debug.print("Error on line {d}: " ++ fmt ++ "\n", .{self.line} ++ args);
         std.process.exit(1);
     }
 
@@ -1245,7 +1261,8 @@ const Interpreter = struct {
     }
 
     fn execStmt(self: *Interpreter, stmt: *const Stmt, env: *Env, sig: *Signal, in_loop: bool) ?Value {
-        switch (stmt.*) {
+        self.line = stmt.line;
+        switch (stmt.kind) {
             .print_stmt => |expr| {
                 const val = self.eval(expr, env);
                 const s = self.valToStr(val);
@@ -1274,6 +1291,7 @@ const Interpreter = struct {
                     return self.execBlock(st.body, env, sig, in_loop);
                 }
                 for (st.elseif_branches) |br| {
+                    self.line = br.line;
                     const ecv = self.eval(br.condition, env);
                     const eb = switch (ecv) {
                         .boolean => |bv| bv,
@@ -1289,6 +1307,7 @@ const Interpreter = struct {
             },
             .while_stmt => |st| {
                 while (true) {
+                    self.line = stmt.line;
                     const cv = self.eval(st.condition, env);
                     const b = switch (cv) {
                         .boolean => |bv| bv,
@@ -1372,6 +1391,9 @@ const Interpreter = struct {
         const func = self.funcs.get(name) orelse self.die("Undefined function: {s}", .{name});
         if (arg_exprs.len != func.params.len)
             self.die("Wrong number of arguments for {s}", .{name});
+
+        const call_line = self.line;
+        defer self.line = call_line;
 
         var fenv = Env.init(self.alloc, &self.global);
         defer fenv.deinit();
@@ -1459,7 +1481,9 @@ const Interpreter = struct {
                 else => self.die("Logical and requires boolean operands", .{}),
             };
             if (!lb) return .{ .boolean = false };
-            return self.eval(re, env);
+            const rv = self.eval(re, env);
+            if (rv != .boolean) self.die("Logical and requires boolean operands", .{});
+            return rv;
         }
         if (op == .or_op) {
             const lv = self.eval(le, env);
@@ -1468,7 +1492,9 @@ const Interpreter = struct {
                 else => self.die("Logical or requires boolean operands", .{}),
             };
             if (lb) return .{ .boolean = true };
-            return self.eval(re, env);
+            const rv = self.eval(re, env);
+            if (rv != .boolean) self.die("Logical or requires boolean operands", .{});
+            return rv;
         }
 
         const lv = self.eval(le, env);
@@ -1484,7 +1510,12 @@ const Interpreter = struct {
                 if (r == 0) self.die("Division by zero", .{});
                 break :blk .{ .number = l / r };
             },
-            .mod_op => .{ .number = @mod(self.numBin(lv), self.numBin(rv)) },
+            .mod_op => blk: {
+                const l = self.numBin(lv);
+                const r = self.numBin(rv);
+                if (r == 0) self.die("Division by zero", .{});
+                break :blk .{ .number = @mod(l, r) };
+            },
             .eq => .{ .boolean = self.valsEq(lv, rv) },
             .neq => .{ .boolean = !self.valsEq(lv, rv) },
             .gt => .{ .boolean = self.valsCmp(lv, rv, .gt) },

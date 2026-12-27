@@ -438,7 +438,7 @@ type stmt =
   | SPrint of int * expr
   | SSet of int * string * expr
   | SAppend of int * expr * string
-  | SIf of int * (expr * stmt list) list * stmt list option
+  | SIf of (int * expr * stmt list) list * stmt list option
   | SWhile of int * expr * stmt list
   | SForEach of int * string * expr * stmt list
   | SForFrom of int * string * expr * expr * stmt list
@@ -884,18 +884,18 @@ and parse_if ps : stmt =
   let cond = parse_expression ps in
   ignore (expect ps TColon);
   let body = parse_block ps in
-  let branches = ref [(cond, body)] in
+  let branches = ref [(ln, cond, body)] in
   let else_body = ref None in
   let running = ref true in
   while !running do
     skip_newlines ps;
     match (peek ps).kind with
     | TOtherwiseIf ->
-      ignore (advance ps);
+      let ln = (advance ps).line in
       let c = parse_expression ps in
       ignore (expect ps TColon);
       let b = parse_block ps in
-      branches := (c, b) :: !branches
+      branches := (ln, c, b) :: !branches
     | TOtherwise ->
       ignore (advance ps);
       ignore (expect ps TColon);
@@ -904,7 +904,7 @@ and parse_if ps : stmt =
       running := false
     | _ -> running := false
   done;
-  SIf (ln, List.rev !branches, !else_body)
+  SIf (List.rev !branches, !else_body)
 
 let parse_program ps =
   let stmts = ref [] in
@@ -1294,11 +1294,18 @@ and eval_call state env line name arg_exprs =
              name (List.length func.params) (List.length args));
     let func_env = new_env (Some func.closure_env) in
     List.iter2 (fun p a -> env_set func_env p a) func.params args;
-    try
-      exec_stmts state func_env func.body;
-      VNothing
-    with
-    | ReturnExn v -> v
+    (* The body starts outside any loop, and may leave one through return. *)
+    let caller_in_loop = state.in_loop in
+    state.in_loop <- 0;
+    let result =
+      try
+        exec_stmts state func_env func.body;
+        VNothing
+      with
+      | ReturnExn v -> v
+    in
+    state.in_loop <- caller_in_loop;
+    result
 
 and exec_stmt (state : interp_state) (env : env) (s : stmt) : unit =
   match s with
@@ -1315,13 +1322,13 @@ and exec_stmt (state : interp_state) (env : env) (s : stmt) : unit =
      | Some (VList items) -> items := !items @ [v]
      | Some _ -> raise (RuntimeError (line, Printf.sprintf "'%s' is not a list" name))
      | None -> raise (RuntimeError (line, Printf.sprintf "Undefined variable '%s'" name)))
-  | SIf (line, branches, else_body) ->
+  | SIf (branches, else_body) ->
     let rec try_branches = function
       | [] ->
         (match else_body with
          | Some body -> exec_stmts state env body
          | None -> ())
-      | (cond, body) :: rest ->
+      | (line, cond, body) :: rest ->
         let cv = eval_expr state env line cond in
         (match cv with
          | VBool true -> exec_stmts state env body
@@ -1393,9 +1400,9 @@ and exec_stmt (state : interp_state) (env : env) (s : stmt) : unit =
     Hashtbl.replace state.funcs name { params; body; closure_env = env }
   | SCallStmt (line, name, arg_exprs) ->
     ignore (eval_call state env line name arg_exprs)
-  | SReturn (_, e) ->
+  | SReturn (line, e) ->
     let v = match e with
-      | Some expr -> eval_expr state env 0 expr
+      | Some expr -> eval_expr state env line expr
       | None -> VNothing
     in
     raise (ReturnExn v)

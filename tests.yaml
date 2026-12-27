@@ -2,6 +2,7 @@ version: "0.1.0"
 
 # humanlang test suite
 # Each test case defines a program and its expected stdout output.
+# A case with error_line must stop with a runtime error on that line.
 # All tests must pass for a conforming implementation.
 
 tests:
@@ -956,3 +957,207 @@ tests:
       print length of ("" joined with items)
     output: |
       7200
+
+  # === RUNTIME ERRORS ===
+
+  - name: "error keeps earlier output"
+    program: |
+      print "before"
+      print 1 divided by 0
+      print "after"
+    output: |
+      before
+    error_line: 2
+
+  - name: "error division by zero"
+    program: |
+      set x to 0
+
+      print 10 divided by x
+    output: |
+    error_line: 3
+
+  - name: "error modulo by zero"
+    program: |
+      print 10 modulo 0
+    output: |
+    error_line: 1
+
+  - name: "error arithmetic on a string"
+    program: |
+      print 1 plus "2"
+    output: |
+    error_line: 1
+
+  - name: "error ordering different types"
+    program: |
+      print "10" is greater than 9
+    output: |
+    error_line: 1
+
+  - name: "error invalid number conversion"
+    program: |
+      print "abc" as number
+    output: |
+    error_line: 1
+
+  - name: "error index out of bounds"
+    program: |
+      set items to [1, 2]
+      print item 2 of items
+    output: |
+    error_line: 2
+
+  - name: "error negative index"
+    program: |
+      print item (0 minus 1) of [1, 2]
+    output: |
+    error_line: 1
+
+  - name: "error first of empty list"
+    program: |
+      print first of []
+    output: |
+    error_line: 1
+
+  - name: "error last of empty list"
+    program: |
+      print last of []
+    output: |
+    error_line: 1
+
+  - name: "error undefined variable"
+    program: |
+      print missing
+    output: |
+    error_line: 1
+
+  - name: "error undefined function"
+    program: |
+      call missing
+    output: |
+    error_line: 1
+
+  - name: "error function called before its definition"
+    program: |
+      call greet
+      define greet:
+          print "hi"
+    output: |
+    error_line: 1
+
+  - name: "error too many arguments"
+    program: |
+      define show with a:
+          print a
+      call show with 1 and 2
+    output: |
+    error_line: 3
+
+  - name: "error too few arguments"
+    program: |
+      define add with a and b:
+          return a plus b
+      print call add with 1
+    output: |
+    error_line: 3
+
+  - name: "error non-boolean if condition"
+    program: |
+      print "start"
+      if 1:
+          print "no"
+      print "end"
+    output: |
+      start
+    error_line: 2
+
+  - name: "error non-boolean otherwise if condition"
+    program: |
+      if false:
+          print "no"
+      otherwise if "yes":
+          print "no"
+    output: |
+    error_line: 3
+
+  - name: "error non-boolean while condition"
+    program: |
+      set x to 2
+      while x:
+          set x to x minus 1
+    output: |
+    error_line: 2
+
+  - name: "error non-boolean operand of and"
+    program: |
+      print true and 1
+    output: |
+    error_line: 1
+
+  - name: "error non-boolean operand of not"
+    program: |
+      print not "yes"
+    output: |
+    error_line: 1
+
+  - name: "error append to a number"
+    program: |
+      set x to 1
+      append 2 to x
+    output: |
+    error_line: 2
+
+  - name: "error stop outside a loop"
+    program: |
+      print "one"
+      stop
+    output: |
+      one
+    error_line: 2
+
+  - name: "error skip in a function called from a loop"
+    program: |
+      define leave:
+          skip
+      repeat 2 times:
+          call leave
+    output: |
+    error_line: 2
+
+  - name: "error inside a function"
+    program: |
+      define half with n:
+          set result to n divided by 0
+          return result
+      print call half with 4
+    output: |
+    error_line: 2
+
+  - name: "error in a return value"
+    program: |
+      define reciprocal with n:
+          return 1 divided by n
+      print call reciprocal with 0
+    output: |
+    error_line: 2
+
+  - name: "error stop after returning from a loop"
+    program: |
+      define leave:
+          repeat 3 times:
+              return 1
+      print call leave
+      stop
+    output: |
+      1
+    error_line: 5
+
+  - name: "error after a call on the same line"
+    program: |
+      define zero:
+          return 0
+
+      print 1 divided by (call zero)
+    output: |
+    error_line: 4

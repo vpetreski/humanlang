@@ -47,7 +47,7 @@ After generation, run every case in `tests.yaml` against your interpreter. All o
 python3 run_tests.py ./my-humanlang
 ```
 
-`run_tests.py` appends the path of a `.hl` file to the command you give it and compares stdout byte for byte.
+`run_tests.py` appends the path of a `.hl` file to the command you give it and compares stdout byte for byte. For the cases with `error_line` it also checks the exit status and the `Error on line N: ` prefix on stderr.
 
 ## Why a Ghost Language?
 

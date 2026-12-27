@@ -262,10 +262,11 @@ data TypeName = TNumber | TString | TBoolean
   deriving (Show)
 
 data Stmt
-  = SPrint Expr
+  = SAt Int Stmt            -- source line of the statement
+  | SPrint Expr
   | SSet String Expr
   | SAppend Expr String
-  | SIf [(Expr, [Stmt])] (Maybe [Stmt])   -- (condition, body) branches + optional else
+  | SIf [(Int, Expr, [Stmt])] (Maybe [Stmt])   -- (condition, body) branches + optional else
   | SWhile Expr [Stmt]
   | SForEach String Expr [Stmt]
   | SForFrom String Expr Expr [Stmt]
@@ -291,6 +292,11 @@ type Parser a = ParseState -> Either String (a, ParseState)
 pPeek :: ParseState -> Token
 pPeek (ParseState [] _) = TokEOF
 pPeek (ParseState (Located _ t : _) _) = t
+
+-- Line of the next token; psLine is the line of the previous one.
+pLine :: ParseState -> Int
+pLine (ParseState (Located ln _ : _) _) = ln
+pLine ps = psLine ps
 
 pAdvance :: ParseState -> ParseState
 pAdvance (ParseState [] ln) = ParseState [] ln
@@ -318,7 +324,12 @@ parseStmts ps = case pPeek ps of
     return (stmt : rest, ps'')
 
 parseStmt :: Parser Stmt
-parseStmt ps = case pPeek ps of
+parseStmt ps = do
+  (stmt, ps') <- parseBareStmt ps
+  return (SAt (pLine ps) stmt, ps')
+
+parseBareStmt :: Parser Stmt
+parseBareStmt ps = case pPeek ps of
   TokPrint    -> parsePrint (pAdvance ps)
   TokSet      -> parseSet (pAdvance ps)
   TokAppend   -> parseAppend (pAdvance ps)
@@ -360,15 +371,16 @@ parseIf ps = do
   (cond, ps1) <- parseExpr ps
   ps2 <- pExpect TokColon ps1
   (body, ps3) <- parseBlock ps2
-  parseIfCont [(cond, body)] ps3
+  parseIfCont [(psLine ps, cond, body)] ps3
 
-parseIfCont :: [(Expr, [Stmt])] -> Parser Stmt
+parseIfCont :: [(Int, Expr, [Stmt])] -> Parser Stmt
 parseIfCont branches ps = case pPeek ps of
   TokOtherwiseIf -> do
+    let line = pLine ps
     (cond, ps1) <- parseExpr (pAdvance ps)
     ps2 <- pExpect TokColon ps1
     (body, ps3) <- parseBlock ps2
-    parseIfCont (branches ++ [(cond, body)]) ps3
+    parseIfCont (branches ++ [(line, cond, body)]) ps3
   TokOtherwise -> do
     ps1 <- pExpect TokColon (pAdvance ps)
     (body, ps2) <- parseBlock ps1
@@ -805,6 +817,7 @@ data InterpState = InterpState
   { isEnv   :: Env
   , isFuncs :: FuncTable
   , isInLoop :: Bool
+  , isLine   :: Int        -- line of the statement being executed
   }
 
 -- Convenience: run interpreter
@@ -812,11 +825,11 @@ interpret :: [Stmt] -> IO ()
 interpret stmts = do
   env <- newEnv
   funcs <- newIORef []
-  let st = InterpState env funcs False
+  let st = InterpState env funcs False 1
   cf <- runStmts stmts st
   case cf of
-    CFStop -> rtError 0 "stop used outside of loop"
-    CFSkip -> rtError 0 "skip used outside of loop"
+    CFStop -> rtError (isLine st) "stop used outside of loop"
+    CFSkip -> rtError (isLine st) "skip used outside of loop"
     _ -> return ()
 
 rtError :: Int -> String -> IO a
@@ -833,23 +846,25 @@ runStmts (s : ss) st = do
     _      -> return cf
 
 runStmt :: Stmt -> InterpState -> IO ControlFlow
+runStmt (SAt line stmt) st = runStmt stmt (st { isLine = line })
+
 runStmt (SPrint expr) st = do
-  val <- evalExpr expr st 0
+  val <- evalExpr expr st (isLine st)
   s <- displayValue val
   putStrLn s
   hFlush stdout
   return CFNone
 
 runStmt (SSet name expr) st = do
-  val <- evalExpr expr st 0
+  val <- evalExpr expr st (isLine st)
   setEnv name val (isEnv st)
   return CFNone
 
 runStmt (SAppend expr name) st = do
-  val <- evalExpr expr st 0
+  val <- evalExpr expr st (isLine st)
   mRef <- lookupEnv name (isEnv st)
   case mRef of
-    Nothing -> rtError 0 $ "undefined variable: " ++ name
+    Nothing -> rtError (isLine st) $ "undefined variable: " ++ name
     Just ref -> do
       listVal <- readIORef ref
       case listVal of
@@ -857,13 +872,13 @@ runStmt (SAppend expr name) st = do
           items <- readIORef listRef
           writeIORef listRef (items ++ [val])
           return CFNone
-        _ -> rtError 0 $ name ++ " is not a list"
+        _ -> rtError (isLine st) $ name ++ " is not a list"
 
 runStmt (SIf branches elseBranch) st = runIfBranches branches elseBranch st
 
 runStmt (SWhile condExpr body) st = do
   let loop = do
-        condVal <- evalExpr condExpr st 0
+        condVal <- evalExpr condExpr st (isLine st)
         case condVal of
           VBool True -> do
             cf <- runStmts body (st { isInLoop = True })
@@ -872,22 +887,22 @@ runStmt (SWhile condExpr body) st = do
               CFReturn v -> return (CFReturn v)
               _ -> loop  -- CFNone or CFSkip
           VBool False -> return CFNone
-          _ -> rtError 0 "condition in 'while' must be a boolean"
+          _ -> rtError (isLine st) "condition in 'while' must be a boolean"
   loop
 
 runStmt (SForEach varName listExpr body) st = do
-  listVal <- evalExpr listExpr st 0
+  listVal <- evalExpr listExpr st (isLine st)
   case listVal of
     VList listRef -> do
       items <- readIORef listRef
       forLoop items $ \item -> do
         setEnv varName item (isEnv st)
         runStmts body (st { isInLoop = True })
-    _ -> rtError 0 "for each requires a list"
+    _ -> rtError (isLine st) "for each requires a list"
 
 runStmt (SForFrom varName fromExpr toExpr body) st = do
-  fromVal <- evalExpr fromExpr st 0
-  toVal <- evalExpr toExpr st 0
+  fromVal <- evalExpr fromExpr st (isLine st)
+  toVal <- evalExpr toExpr st (isLine st)
   case (fromVal, toVal) of
     (VNumber f, VNumber t) -> do
       let from' = round f :: Integer
@@ -895,16 +910,16 @@ runStmt (SForFrom varName fromExpr toExpr body) st = do
       forLoop [from' .. to'] $ \i -> do
         setEnv varName (VNumber (fromIntegral i)) (isEnv st)
         runStmts body (st { isInLoop = True })
-    _ -> rtError 0 "for from/to requires numbers"
+    _ -> rtError (isLine st) "for from/to requires numbers"
 
 runStmt (SRepeat countExpr body) st = do
-  countVal <- evalExpr countExpr st 0
+  countVal <- evalExpr countExpr st (isLine st)
   case countVal of
     VNumber n -> do
       let count = round n :: Integer
       forLoop [1..count] $ \_ ->
         runStmts body (st { isInLoop = True })
-    _ -> rtError 0 "repeat requires a number"
+    _ -> rtError (isLine st) "repeat requires a number"
 
 runStmt (SDefine name params body) st = do
   env <- readIORef (isEnv st)
@@ -913,23 +928,23 @@ runStmt (SDefine name params body) st = do
   return CFNone
 
 runStmt (SCall name args) st = do
-  _ <- callFunction name args st 0
+  _ <- callFunction name args st (isLine st)
   return CFNone
 
 runStmt (SReturn Nothing) _ = return (CFReturn VNothing)
 runStmt (SReturn (Just expr)) st = do
-  val <- evalExpr expr st 0
+  val <- evalExpr expr st (isLine st)
   return (CFReturn val)
 
 runStmt SStop st =
   if isInLoop st
     then return CFStop
-    else rtError 0 "stop used outside of loop"
+    else rtError (isLine st) "stop used outside of loop"
 
 runStmt SSkip st =
   if isInLoop st
     then return CFSkip
-    else rtError 0 "skip used outside of loop"
+    else rtError (isLine st) "skip used outside of loop"
 
 -- Loop helper that handles stop/skip/return
 forLoop :: [a] -> (a -> IO ControlFlow) -> IO ControlFlow
@@ -942,15 +957,15 @@ forLoop (x : xs) f = do
     CFStop -> return CFNone
     CFReturn v -> return (CFReturn v)
 
-runIfBranches :: [(Expr, [Stmt])] -> Maybe [Stmt] -> InterpState -> IO ControlFlow
+runIfBranches :: [(Int, Expr, [Stmt])] -> Maybe [Stmt] -> InterpState -> IO ControlFlow
 runIfBranches [] Nothing _ = return CFNone
 runIfBranches [] (Just elseBranch) st = runStmts elseBranch st
-runIfBranches ((cond, body) : rest) elseBranch st = do
-  condVal <- evalExpr cond st 0
+runIfBranches ((line, cond, body) : rest) elseBranch st = do
+  condVal <- evalExpr cond st line
   case condVal of
     VBool True  -> runStmts body st
     VBool False -> runIfBranches rest elseBranch st
-    _           -> rtError 0 "condition in 'if' must be a boolean"
+    _           -> rtError line "condition in 'if' must be a boolean"
 
 -- ============================================================================
 -- Expression evaluator
@@ -977,14 +992,14 @@ evalExpr (EBinOp OpAnd left right) st ln = do
   lVal <- evalExpr left st ln
   case lVal of
     VBool False -> return (VBool False)
-    VBool True  -> evalExpr right st ln
+    VBool True  -> evalExpr right st ln >>= requireBool "and" ln
     _           -> rtError ln "operands to 'and' must be booleans"
 
 evalExpr (EBinOp OpOr left right) st ln = do
   lVal <- evalExpr left st ln
   case lVal of
     VBool True  -> return (VBool True)
-    VBool False -> evalExpr right st ln
+    VBool False -> evalExpr right st ln >>= requireBool "or" ln
     _           -> rtError ln "operands to 'or' must be booleans"
 
 evalExpr (EBinOp op left right) st ln = do
@@ -1129,6 +1144,10 @@ evalBinOp OpGte (VString a) (VString b) _ = return $ VBool (a >= b)
 evalBinOp OpLte (VNumber a) (VNumber b) _ = return $ VBool (a <= b)
 evalBinOp OpLte (VString a) (VString b) _ = return $ VBool (a <= b)
 evalBinOp op _ _ ln = rtError ln $ "invalid operands for " ++ show op
+
+requireBool :: String -> Int -> Value -> IO Value
+requireBool _ _ v@(VBool _) = return v
+requireBool op ln _ = rtError ln $ "operands to '" ++ op ++ "' must be booleans"
 
 valuesEqual :: Value -> Value -> IO Bool
 valuesEqual (VNumber a) (VNumber b) = return (a == b)

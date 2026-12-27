@@ -934,10 +934,11 @@ class ReturnSignal(Exception):
     def __init__(self, value):
         self.value = value
 
-class StopSignal(Exception):
+# Loops catch these two; outside a loop they are reported as runtime errors.
+class StopSignal(RuntimeError_):
     pass
 
-class SkipSignal(Exception):
+class SkipSignal(RuntimeError_):
     pass
 
 
@@ -1081,10 +1082,10 @@ class Interpreter:
             raise ReturnSignal(val)
 
         elif isinstance(stmt, StopStmt):
-            raise StopSignal()
+            raise StopSignal("'stop' used outside of a loop", stmt.line)
 
         elif isinstance(stmt, SkipStmt):
-            raise SkipSignal()
+            raise SkipSignal("'skip' used outside of a loop", stmt.line)
 
         else:
             raise RuntimeError_(f"Unknown statement type: {type(stmt).__name__}", getattr(stmt, 'line', 0))
@@ -1415,6 +1416,9 @@ class Interpreter:
             self.exec_stmts(func.body, func_env)
         except ReturnSignal as r:
             return r.value
+        except (StopSignal, SkipSignal) as s:
+            # The caller's loop must not see it.
+            raise RuntimeError_(str(s), s.line) from None
         return NOTHING
 
     def _type_name(self, val):

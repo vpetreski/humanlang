@@ -214,6 +214,15 @@ err_undef_fn:   .asciz "Error on line %lld: Undefined function '%s'\n"
 err_index_oob:  .asciz "Error on line %lld: Index out of bounds\n"
 err_empty_list: .asciz "Error on line %lld: Cannot get element of empty list\n"
 err_not_list:   .asciz "Error on line %lld: Expected a list\n"
+err_arith:      .asciz "Error on line %lld: Arithmetic requires numbers\n"
+err_compare:    .asciz "Error on line %lld: Cannot compare these types\n"
+err_operand:    .asciz "Error on line %lld: Operand must be a boolean\n"
+err_not_num:    .asciz "Error on line %lld: Expected a number\n"
+err_not_str:    .asciz "Error on line %lld: Expected a string\n"
+err_not_seq:    .asciz "Error on line %lld: Expected a string or a list\n"
+err_arg_count:  .asciz "Error on line %lld: Wrong number of arguments for '%s'\n"
+err_stop:       .asciz "Error on line %lld: 'stop' used outside of a loop\n"
+err_skip:       .asciz "Error on line %lld: 'skip' used outside of a loop\n"
 err_conv:       .asciz "Error on line %lld: Invalid type conversion\n"
 err_parse_s:    .asciz "Error on line %lld: Unexpected token\n"
 
@@ -283,6 +292,7 @@ g_funcs:        .quad 0
 g_func_count:   .quad 0
 g_func_cap:     .quad 0
 g_signal:       .quad 0
+g_loop_depth:   .quad 0    // loops around the current statement, in this function
 g_return_val:   .space 32
 g_src:          .quad 0    // source pointer (for lexer helpers)
 g_src_end:      .quad 0    // source end pointer
@@ -364,6 +374,14 @@ _fprintf_int_str:
     add     sp, sp, #16
     ldp     x29, x30, [sp], #16
     ret
+
+// Stop with a runtime error on the line of the AST node in x19. x2 = detail for %s.
+.macro fail_at_x19 fmt
+    mov     x0, x19
+    adrp    x1, \fmt@PAGE
+    add     x1, x1, \fmt@PAGEOFF
+    bl      _die_err
+.endm
 
 // =============================================================================
 // _main
@@ -498,14 +516,13 @@ L_rf_fail2:
     ret
 
 // =============================================================================
-// _die_err: x0 = fmt, x1 = line_num, x2 = optional detail. Print to stderr, exit(1)
+// _die_err: x0 = AST node, x1 = fmt, x2 = optional detail. Print to stderr, exit(1)
 // =============================================================================
 _die_err:
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
     mov     x3, x2                 // detail
-    mov     x2, x1                 // line
-    mov     x1, x0                 // fmt
+    ldr     x2, [x0, #AST_LINE]
     adrp    x0, ___stderrp@GOTPAGE
     ldr     x0, [x0, ___stderrp@GOTPAGEOFF]
     ldr     x0, [x0]
@@ -3802,16 +3819,28 @@ L_is_append:
     b       L_is_done
 
 L_is_stop:
+    adrp    x8, g_loop_depth@PAGE
+    ldr     x9, [x8, g_loop_depth@PAGEOFF]
+    cbz     x9, L_is_stop_err
     adrp    x8, g_signal@PAGE
     mov     x9, #SIG_STOP
     str     x9, [x8, g_signal@PAGEOFF]
     b       L_is_done
 
+L_is_stop_err:
+    fail_at_x19 err_stop
+
 L_is_skip:
+    adrp    x8, g_loop_depth@PAGE
+    ldr     x9, [x8, g_loop_depth@PAGEOFF]
+    cbz     x9, L_is_skip_err
     adrp    x8, g_signal@PAGE
     mov     x9, #SIG_SKIP
     str     x9, [x8, g_signal@PAGEOFF]
     b       L_is_done
+
+L_is_skip_err:
+    fail_at_x19 err_skip
 
 L_is_call:
     sub     sp, sp, #32
@@ -3829,6 +3858,21 @@ L_is_done:
 // =============================================================================
 // Control flow executors
 // =============================================================================
+
+// Every loop calls _loop_enter before its first iteration and _loop_leave once
+// at its single exit, so that stop and skip know whether a loop surrounds them.
+_loop_enter:
+    adrp    x8, g_loop_depth@PAGE
+    ldr     x9, [x8, g_loop_depth@PAGEOFF]
+    add     x9, x9, #1
+    str     x9, [x8, g_loop_depth@PAGEOFF]
+    ret
+_loop_leave:
+    adrp    x8, g_loop_depth@PAGE
+    ldr     x9, [x8, g_loop_depth@PAGEOFF]
+    sub     x9, x9, #1
+    str     x9, [x8, g_loop_depth@PAGEOFF]
+    ret
 
 _exec_if:
     stp     x29, x30, [sp, #-16]!
@@ -3863,7 +3907,7 @@ L_eif_oi:
     sub     sp, sp, #64
     str     x10, [sp, #32]
     str     x11, [sp, #40]
-    str     x14, [sp, #48]
+    stp     x14, x13, [sp, #48]
     mov     x0, x13
     mov     x1, sp
     bl      _eval_expr
@@ -3884,8 +3928,8 @@ L_eif_oi_match:
     bl      _interpret_block
     b       L_eif_done
 L_eif_oi_err:
-    add     sp, sp, #64
-    b       L_eif_err2
+    ldr     x19, [sp, #56]         // this condition
+    fail_at_x19 err_not_bool
 
 L_eif_else:
     ldr     x9, [x19, #AST_F5]
@@ -3900,13 +3944,8 @@ L_eif_then:
     b       L_eif_done
 
 L_eif_err:
-    add     sp, sp, #32
-L_eif_err2:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_not_bool@PAGE
-    add     x1, x1, err_not_bool@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    ldr     x19, [x19, #AST_F1]    // the condition
+    fail_at_x19 err_not_bool
 
 L_eif_done:
     ldp     x19, x20, [sp], #16
@@ -3918,6 +3957,7 @@ _exec_while:
     mov     x29, sp
     str     x19, [sp, #-16]!
     mov     x19, x0
+    bl      _loop_enter
 L_ew_loop:
     adrp    x8, g_signal@PAGE
     ldr     x9, [x8, g_signal@PAGEOFF]
@@ -3950,13 +3990,10 @@ L_ew_cont:
     str     xzr, [x8, g_signal@PAGEOFF]
     b       L_ew_loop
 L_ew_err:
-    add     sp, sp, #32
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_not_bool@PAGE
-    add     x1, x1, err_not_bool@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    ldr     x19, [x19, #AST_F1]    // the condition
+    fail_at_x19 err_not_bool
 L_ew_done:
+    bl      _loop_leave
     ldr     x19, [sp], #16
     ldp     x29, x30, [sp], #16
     ret
@@ -3972,11 +4009,14 @@ _exec_for_each:
     sub     sp, sp, #32
     mov     x1, sp
     bl      _eval_expr
+    ldr     x9, [sp, #VAL_TYPE]
+    cmp     x9, #TYPE_LIST
+    b.ne    L_efe_err
     ldr     x20, [sp, #VAL_DATA]
     ldr     x21, [sp, #VAL_LEN]
     add     sp, sp, #32
+    bl      _loop_enter
     mov     x22, #0
-
 L_efe_loop:
     cmp     x22, x21
     b.ge    L_efe_done
@@ -4012,10 +4052,15 @@ L_efe_cont:
     add     x22, x22, #1
     b       L_efe_loop
 L_efe_done:
+    bl      _loop_leave
     ldp     x21, x22, [sp], #16
     ldp     x19, x20, [sp], #16
     ldp     x29, x30, [sp], #16
     ret
+
+L_efe_err:
+    ldr     x19, [x19, #AST_F2]
+    fail_at_x19 err_not_list
 
 _exec_for_from:
     stp     x29, x30, [sp, #-16]!
@@ -4028,6 +4073,8 @@ _exec_for_from:
     sub     sp, sp, #32
     mov     x1, sp
     bl      _eval_expr
+    ldr     x9, [sp, #VAL_TYPE]
+    cbnz    x9, L_eff_err          // TYPE_NUMBER is 0
     ldr     d0, [sp, #VAL_DATA]
     fcvtzs  x20, d0
     add     sp, sp, #32
@@ -4036,10 +4083,13 @@ _exec_for_from:
     sub     sp, sp, #32
     mov     x1, sp
     bl      _eval_expr
+    ldr     x9, [sp, #VAL_TYPE]
+    cbnz    x9, L_eff_err
     ldr     d0, [sp, #VAL_DATA]
     fcvtzs  x21, d0
     add     sp, sp, #32
 
+    bl      _loop_enter
     mov     x22, x20
 L_eff_loop:
     cmp     x22, x21
@@ -4079,10 +4129,15 @@ L_eff_cont:
     add     x22, x22, #1
     b       L_eff_loop
 L_eff_done:
+    bl      _loop_leave
     ldp     x21, x22, [sp], #16
     ldp     x19, x20, [sp], #16
     ldp     x29, x30, [sp], #16
     ret
+
+L_eff_err:
+    ldr     x19, [x19, #AST_F2]
+    fail_at_x19 err_not_num
 
 _exec_repeat:
     stp     x29, x30, [sp, #-16]!
@@ -4095,10 +4150,13 @@ _exec_repeat:
     sub     sp, sp, #32
     mov     x1, sp
     bl      _eval_expr
+    ldr     x9, [sp, #VAL_TYPE]
+    cbnz    x9, L_er_err           // TYPE_NUMBER is 0
     ldr     d0, [sp, #VAL_DATA]
     fcvtzs  x20, d0
     add     sp, sp, #32
 
+    bl      _loop_enter
     mov     x21, #0
 L_er_loop:
     cmp     x21, x20
@@ -4125,10 +4183,15 @@ L_er_cont:
     add     x21, x21, #1
     b       L_er_loop
 L_er_done:
+    bl      _loop_leave
     ldr     x21, [sp], #16
     ldp     x19, x20, [sp], #16
     ldp     x29, x30, [sp], #16
     ret
+
+L_er_err:
+    ldr     x19, [x19, #AST_F1]
+    fail_at_x19 err_not_num
 
 _exec_define:
     stp     x29, x30, [sp, #-16]!
@@ -4198,8 +4261,11 @@ _exec_append:
     ldr     x0, [x8, g_env@PAGEOFF]
     ldr     x1, [x19, #AST_F2]
     bl      _env_get
-    cbz     x0, L_ea_err
+    cbz     x0, L_ea_undef
     mov     x20, x0
+    ldr     x9, [x20, #VAL_TYPE]
+    cmp     x9, #TYPE_LIST
+    b.ne    L_ea_err
 
     ldr     x8, [x20, #VAL_DATA]
     ldr     x9, [x20, #VAL_LEN]
@@ -4239,13 +4305,11 @@ L_ea_room:
     ldp     x29, x30, [sp], #16
     ret
 
+L_ea_undef:
+    ldr     x2, [x19, #AST_F2]
+    fail_at_x19 err_undef_var
 L_ea_err:
-    add     sp, sp, #32
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_not_list@PAGE
-    add     x1, x1, err_not_list@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    fail_at_x19 err_not_list
 
 // =============================================================================
 // _utf8_length: x0=string -> x0=number of characters
@@ -4369,18 +4433,8 @@ L_ee_ident:
     stp     x9, x10, [x20, #16]
     b       L_ee_done
 L_ee_undef:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_undef_var@PAGE
-    add     x1, x1, err_undef_var@PAGEOFF
     ldr     x2, [x19, #AST_F1]
-    mov     x3, x2
-    mov     x2, x0
-    adrp    x0, ___stderrp@GOTPAGE
-    ldr     x0, [x0, ___stderrp@GOTPAGEOFF]
-    ldr     x0, [x0]
-    bl      _fprintf_int_str
-    mov     x0, #1
-    bl      _exit
+    fail_at_x19 err_undef_var
 
 L_ee_list:
     ldr     x21, [x19, #AST_F1]
@@ -4421,6 +4475,8 @@ L_ee_neg:
     ldr     x0, [x19, #AST_F1]
     mov     x1, x20
     bl      _eval_expr
+    ldr     x9, [x20, #VAL_TYPE]
+    cbnz    x9, L_ee_err_arith     // TYPE_NUMBER is 0
     ldr     d0, [x20, #VAL_DATA]
     fneg    d0, d0
     str     d0, [x20, #VAL_DATA]
@@ -4455,6 +4511,8 @@ L_ee_binop:
     b       L_ee_cmp
 
 L_ee_arith:
+    orr     x11, x9, x10
+    cbnz    x11, L_ee_err_arith    // TYPE_NUMBER is 0
     ldr     d0, [sp, #VAL_DATA]
     ldr     d1, [sp, #40]
     cmp     x21, #OP_PLUS
@@ -4484,6 +4542,8 @@ L_ee_a_div:
     fdiv    d0, d0, d1
     b       L_ee_a_done
 L_ee_a_mod:
+    fcmp    d1, #0.0
+    b.eq    L_ee_divzero
     fdiv    d2, d0, d1
     frintm  d2, d2
     fmul    d2, d2, d1
@@ -4496,12 +4556,21 @@ L_ee_a_done:
     b       L_ee_done
 
 L_ee_divzero:
-    add     sp, sp, #64
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_divzero@PAGE
-    add     x1, x1, err_divzero@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    fail_at_x19 err_divzero
+L_ee_err_arith:
+    fail_at_x19 err_arith
+L_ee_err_compare:
+    fail_at_x19 err_compare
+L_ee_err_operand:
+    fail_at_x19 err_operand
+L_ee_err_num:
+    fail_at_x19 err_not_num
+L_ee_err_str:
+    fail_at_x19 err_not_str
+L_ee_err_list:
+    fail_at_x19 err_not_list
+L_ee_err_seq:
+    fail_at_x19 err_not_seq
 
 L_ee_cmp:
     cmp     x21, #OP_EQ
@@ -4510,11 +4579,13 @@ L_ee_cmp:
     b.eq    L_ee_neq
 
     // Ordering comparisons
+    cmp     x9, x10
+    b.ne    L_ee_err_compare
     cmp     x9, #TYPE_NUMBER
     b.eq    L_ee_cmp_num
     cmp     x9, #TYPE_STRING
     b.eq    L_ee_cmp_str
-    b       L_ee_cmp_false
+    b       L_ee_err_compare
 
 L_ee_cmp_num:
     ldr     d0, [sp, #VAL_DATA]
@@ -4653,22 +4724,32 @@ L_ee_and:
     ldr     x0, [x19, #AST_F1]
     mov     x1, x20
     bl      _eval_expr
-    ldr     x9, [x20, #VAL_DATA]
+    ldp     x10, x9, [x20]         // type, data
+    cmp     x10, #TYPE_BOOL
+    b.ne    L_ee_err_operand
     cbz     x9, L_ee_done
     ldr     x0, [x19, #AST_F2]
     mov     x1, x20
     bl      _eval_expr
+    ldr     x9, [x20, #VAL_TYPE]
+    cmp     x9, #TYPE_BOOL
+    b.ne    L_ee_err_operand
     b       L_ee_done
 
 L_ee_or:
     ldr     x0, [x19, #AST_F1]
     mov     x1, x20
     bl      _eval_expr
-    ldr     x9, [x20, #VAL_DATA]
+    ldp     x10, x9, [x20]         // type, data
+    cmp     x10, #TYPE_BOOL
+    b.ne    L_ee_err_operand
     cbnz    x9, L_ee_done
     ldr     x0, [x19, #AST_F2]
     mov     x1, x20
     bl      _eval_expr
+    ldr     x9, [x20, #VAL_TYPE]
+    cmp     x9, #TYPE_BOOL
+    b.ne    L_ee_err_operand
     b       L_ee_done
 
 L_ee_prefix:
@@ -4692,7 +4773,9 @@ L_ee_prefix:
     b       L_ee_done
 
 L_ee_p_not:
-    ldr     x9, [x20, #VAL_DATA]
+    ldp     x10, x9, [x20]         // type, data
+    cmp     x10, #TYPE_BOOL
+    b.ne    L_ee_err_operand
     eor     x9, x9, #1
     mov     x0, x20
     mov     x1, x9
@@ -4705,7 +4788,7 @@ L_ee_p_len:
     b.eq    L_ee_pl_str
     cmp     x9, #TYPE_LIST
     b.eq    L_ee_pl_list
-    b       L_ee_done
+    b       L_ee_err_seq
 L_ee_pl_str:
     ldr     x0, [x20, #VAL_DATA]
     bl      _utf8_length
@@ -4723,7 +4806,7 @@ L_ee_pl_list:
 L_ee_p_first:
     ldr     x9, [x20, #VAL_TYPE]
     cmp     x9, #TYPE_LIST
-    b.ne    L_ee_done
+    b.ne    L_ee_err_list
     ldr     x9, [x20, #VAL_LEN]
     cbz     x9, L_ee_empty_err
     ldr     x8, [x20, #VAL_DATA]
@@ -4736,7 +4819,7 @@ L_ee_p_first:
 L_ee_p_last:
     ldr     x9, [x20, #VAL_TYPE]
     cmp     x9, #TYPE_LIST
-    b.ne    L_ee_done
+    b.ne    L_ee_err_list
     ldr     x9, [x20, #VAL_LEN]
     cbz     x9, L_ee_empty_err
     ldr     x8, [x20, #VAL_DATA]
@@ -4750,14 +4833,12 @@ L_ee_p_last:
     b       L_ee_done
 
 L_ee_empty_err:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_empty_list@PAGE
-    add     x1, x1, err_empty_list@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    fail_at_x19 err_empty_list
 
 L_ee_p_upper:
-    ldr     x0, [x20, #VAL_DATA]
+    ldp     x9, x0, [x20]          // type, data
+    cmp     x9, #TYPE_STRING
+    b.ne    L_ee_err_str
     bl      _strdup
     mov     x21, x0
     mov     x9, #0
@@ -4780,7 +4861,9 @@ L_ee_ud:
     b       L_ee_done
 
 L_ee_p_lower:
-    ldr     x0, [x20, #VAL_DATA]
+    ldp     x9, x0, [x20]          // type, data
+    cmp     x9, #TYPE_STRING
+    b.ne    L_ee_err_str
     bl      _strdup
     mov     x21, x0
     mov     x9, #0
@@ -4857,9 +4940,12 @@ L_ee_contains:
     b.eq    L_ee_cont_str
     cmp     x9, #TYPE_LIST
     b.eq    L_ee_cont_list
-    b       L_ee_cont_false
+    b       L_ee_err_seq
 
 L_ee_cont_str:
+    ldr     x9, [sp, #32]
+    cmp     x9, #TYPE_STRING
+    b.ne    L_ee_err_str
     ldr     x0, [sp, #VAL_DATA]
     ldr     x1, [sp, #40]
     bl      _strstr
@@ -4944,10 +5030,27 @@ L_ee_as_num:
     b.eq    L_ee_as_num_str
     cmp     x9, #TYPE_NUMBER
     b.eq    L_ee_done
-    b       L_ee_conv_err
+    cmp     x9, #TYPE_BOOL
+    b.ne    L_ee_conv_err
+    ldr     x9, [x20, #VAL_DATA]   // true -> 1, false -> 0
+    scvtf   d0, x9
+    mov     x0, x20
+    bl      _val_number
+    b       L_ee_done
 L_ee_as_num_str:
+    sub     sp, sp, #16
     ldr     x0, [x20, #VAL_DATA]
-    bl      _atof
+    mov     x1, sp
+    bl      _strtod
+    ldr     x9, [sp], #16          // first character strtod did not use
+    ldr     x10, [x20, #VAL_DATA]
+    cmp     x9, x10
+    b.eq    L_ee_conv_err          // no number at all
+L_ee_as_num_rest:
+    ldrb    w10, [x9], #1
+    cmp     w10, #' '
+    b.eq    L_ee_as_num_rest
+    cbnz    w10, L_ee_conv_err     // something after the number
     mov     x0, x20
     bl      _val_number
     b       L_ee_done
@@ -4997,23 +5100,24 @@ L_ee_asb_false:
     b       L_ee_done
 
 L_ee_conv_err:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_conv@PAGE
-    add     x1, x1, err_conv@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    fail_at_x19 err_conv
 
 L_ee_item:
     sub     sp, sp, #64
     ldr     x0, [x19, #AST_F1]
     mov     x1, sp
     bl      _eval_expr
+    ldr     x9, [sp, #VAL_TYPE]
+    cbnz    x9, L_ee_err_num       // TYPE_NUMBER is 0
     ldr     d0, [sp, #VAL_DATA]
     fcvtzs  x21, d0
 
     ldr     x0, [x19, #AST_F2]
     add     x1, sp, #32
     bl      _eval_expr
+    ldr     x9, [sp, #32]
+    cmp     x9, #TYPE_LIST
+    b.ne    L_ee_err_list
 
     ldr     x8, [sp, #40]
     ldr     x9, [sp, #48]
@@ -5033,11 +5137,7 @@ L_ee_item:
     b       L_ee_done
 
 L_ee_item_oob:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_index_oob@PAGE
-    add     x1, x1, err_index_oob@PAGEOFF
-    mov     x2, x0
-    bl      _die_err
+    fail_at_x19 err_index_oob
 
 L_ee_slice:
     sub     sp, sp, #96
@@ -5047,11 +5147,15 @@ L_ee_slice:
     ldr     x0, [x19, #AST_F2]
     add     x1, sp, #32
     bl      _eval_expr
+    ldr     x9, [sp, #32]
+    cbnz    x9, L_ee_err_num
     ldr     d0, [sp, #40]
     fcvtzs  x21, d0
     ldr     x0, [x19, #AST_F3]
     add     x1, sp, #64
     bl      _eval_expr
+    ldr     x9, [sp, #64]
+    cbnz    x9, L_ee_err_num
     ldr     d0, [sp, #72]
     fcvtzs  x22, d0
 
@@ -5060,10 +5164,7 @@ L_ee_slice:
     b.eq    L_ee_sl_str
     cmp     x9, #TYPE_LIST
     b.eq    L_ee_sl_list
-    add     sp, sp, #96
-    mov     x0, x20
-    bl      _val_nothing
-    b       L_ee_done
+    b       L_ee_err_seq
 
 L_ee_sl_str:
     // Turn both character indices into byte offsets, clamped to the string.
@@ -5212,6 +5313,8 @@ L_ec_found:
     ldr     x24, [x12, #FUNC_PARAMS]
     ldr     x25, [x12, #FUNC_PARAMCNT]
     ldr     x26, [x12, #FUNC_BODY]
+    cmp     x23, x25
+    b.ne    L_ec_arg_count
 
     // Create new scope
     adrp    x8, g_env@PAGE
@@ -5227,8 +5330,6 @@ L_ec_found:
     mov     x10, #0
 L_ec_bind:
     cmp     x10, x25
-    b.ge    L_ec_exec
-    cmp     x10, x23
     b.ge    L_ec_exec
 
     ldr     x0, [x22, x10, lsl #3]
@@ -5254,8 +5355,18 @@ L_ec_exec:
     adrp    x8, g_signal@PAGE
     str     xzr, [x8, g_signal@PAGEOFF]
 
+    // The body starts outside any loop, even when the call is inside one.
+    adrp    x8, g_loop_depth@PAGE
+    ldr     x9, [x8, g_loop_depth@PAGEOFF]
+    str     x9, [sp, #-16]!
+    str     xzr, [x8, g_loop_depth@PAGEOFF]
+
     mov     x0, x26
     bl      _interpret_block
+
+    ldr     x9, [sp], #16
+    adrp    x8, g_loop_depth@PAGE
+    str     x9, [x8, g_loop_depth@PAGEOFF]
 
     adrp    x8, g_signal@PAGE
     ldr     x9, [x8, g_signal@PAGEOFF]
@@ -5290,16 +5401,10 @@ L_ec_cleanup:
     ldp     x29, x30, [sp], #16
     ret
 
+L_ec_arg_count:
+    mov     x2, x21
+    fail_at_x19 err_arg_count
+
 L_ec_undef:
-    ldr     x0, [x19, #AST_LINE]
-    adrp    x1, err_undef_fn@PAGE
-    add     x1, x1, err_undef_fn@PAGEOFF
     ldr     x2, [x19, #AST_F1]
-    mov     x3, x2
-    mov     x2, x0
-    adrp    x0, ___stderrp@GOTPAGE
-    ldr     x0, [x0, ___stderrp@GOTPAGEOFF]
-    ldr     x0, [x0]
-    bl      _fprintf_int_str
-    mov     x0, #1
-    bl      _exit
+    fail_at_x19 err_undef_fn
