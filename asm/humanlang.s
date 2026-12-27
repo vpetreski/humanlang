@@ -1876,11 +1876,13 @@ L_parse_stmts:
     // Store
     cmp     x21, x22
     b.lt    L_parse_store
+    str     x0, [sp, #-16]!        // the statement
     lsl     x22, x22, #1
     mov     x0, x20
     lsl     x1, x22, #3
     bl      _realloc
     mov     x20, x0
+    ldr     x0, [sp], #16
 L_parse_store:
     str     x0, [x20, x21, lsl #3]
     add     x21, x21, #1
@@ -2074,17 +2076,14 @@ L_pi_oi:
     mov     x10, x0               // oi body
     ldr     x9, [sp], #16         // restore oi condition
 
-    // Allocate ow_ifs if needed
-    cbz     x21, L_pi_oi_alloc
-    b       L_pi_oi_store
-L_pi_oi_alloc:
-    // x9 and x10 are caller-saved; save them
+    // Make room for one more pair; x9 and x10 are caller-saved
     stp     x9, x10, [sp, #-16]!
-    mov     x0, #256
-    bl      _malloc
+    mov     x0, x21
+    add     x1, x22, #1
+    lsl     x1, x1, #4
+    bl      _realloc
     mov     x21, x0
     ldp     x9, x10, [sp], #16
-L_pi_oi_store:
     lsl     x8, x22, #4
     str     x9, [x21, x8]
     add     x8, x8, #8
@@ -2334,11 +2333,13 @@ L_pb_loop:
     cbz     x0, L_pb_skip
     cmp     x20, x21
     b.lt    L_pb_store
+    str     x0, [sp, #-16]!        // the statement
     lsl     x21, x21, #1
     mov     x0, x19
     lsl     x1, x21, #3
     bl      _realloc
     mov     x19, x0
+    ldr     x0, [sp], #16
 L_pb_store:
     str     x0, [x19, x20, lsl #3]
     add     x20, x20, #1
@@ -3582,112 +3583,80 @@ L_vts_nothing:
     b       L_vts_done
 
 L_vts_list:
-    // Write list to a buffer
-    mov     x0, #2048
+    // x20 = buffer, x21 = position, x22 = item index, x23 = item text, x24 = capacity
+    stp     x21, x22, [sp, #-16]!
+    stp     x23, x24, [sp, #-16]!
+    mov     x24, #64
+    mov     x0, x24
     bl      _malloc
     mov     x20, x0
     mov     w9, #'['
     strb    w9, [x20]
-    mov     x9, #1                 // pos
-
-    ldr     x8, [x19, #VAL_DATA]
-    ldr     x10, [x19, #VAL_LEN]
-    mov     x11, #0
+    mov     x21, #1
+    mov     x22, #0
 
 L_vts_ll:
-    cmp     x11, x10
+    ldr     x9, [x19, #VAL_LEN]
+    cmp     x22, x9
     b.ge    L_vts_ll_end
-    cmp     x11, #0
-    b.eq    L_vts_ll_nc
-    mov     w12, #','
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-    mov     w12, #' '
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-L_vts_ll_nc:
-    mov     x12, #VAL_SIZE
-    madd    x0, x11, x12, x8
-
-    ldr     x13, [x0, #VAL_TYPE]
-    cmp     x13, #TYPE_STRING
-    b.ne    L_vts_ll_nq
-
-    // String with quotes
-    mov     w12, #'"'
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-
-    stp     x8, x9, [sp, #-16]!
-    stp     x10, x11, [sp, #-16]!
-    str     x20, [sp, #-16]!
+    ldr     x8, [x19, #VAL_DATA]
+    mov     x9, #VAL_SIZE
+    madd    x0, x22, x9, x8
+    ldr     x9, [x0, #VAL_TYPE]
+    cmp     x9, #TYPE_STRING
+    cset    x9, eq                 // strings get quotes
+    str     x9, [sp, #-16]!
     bl      _value_to_string
-    mov     x14, x0
-    ldr     x20, [sp], #16
-    ldp     x10, x11, [sp], #16
-    ldp     x8, x9, [sp], #16
+    mov     x23, x0
+    bl      _strlen
 
-    mov     x15, #0
-L_vts_ll_sc:
-    ldrb    w12, [x14, x15]
-    cbz     w12, L_vts_ll_sd
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-    add     x15, x15, #1
-    b       L_vts_ll_sc
-L_vts_ll_sd:
-    mov     x0, x14
-    stp     x8, x9, [sp, #-16]!
-    stp     x10, x11, [sp, #-16]!
-    str     x20, [sp, #-16]!
+    // Room for ", ", two quotes, "]" and the terminating NUL
+    add     x1, x0, x21
+    add     x1, x1, #6
+    cmp     x1, x24
+    b.le    L_vts_ll_room
+    lsl     x24, x1, #1
+    mov     x0, x20
+    mov     x1, x24
+    bl      _realloc
+    mov     x20, x0
+L_vts_ll_room:
+    cbz     x22, L_vts_ll_first
+    mov     w9, #0x202c            // ", ", little-endian
+    strh    w9, [x20, x21]
+    add     x21, x21, #2
+L_vts_ll_first:
+    ldr     x10, [sp]
+    cbz     x10, L_vts_ll_copy
+    mov     w9, #'"'
+    strb    w9, [x20, x21]
+    add     x21, x21, #1
+L_vts_ll_copy:
+    mov     x8, x23
+L_vts_ll_char:
+    ldrb    w9, [x8], #1
+    cbz     w9, L_vts_ll_copied
+    strb    w9, [x20, x21]
+    add     x21, x21, #1
+    b       L_vts_ll_char
+L_vts_ll_copied:
+    ldr     x10, [sp], #16
+    cbz     x10, L_vts_ll_next
+    mov     w9, #'"'
+    strb    w9, [x20, x21]
+    add     x21, x21, #1
+L_vts_ll_next:
+    mov     x0, x23
     bl      _free
-    ldr     x20, [sp], #16
-    ldp     x10, x11, [sp], #16
-    ldp     x8, x9, [sp], #16
-
-    mov     w12, #'"'
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-    add     x11, x11, #1
-    b       L_vts_ll
-
-L_vts_ll_nq:
-    stp     x8, x9, [sp, #-16]!
-    stp     x10, x11, [sp, #-16]!
-    str     x20, [sp, #-16]!
-    bl      _value_to_string
-    mov     x14, x0
-    ldr     x20, [sp], #16
-    ldp     x10, x11, [sp], #16
-    ldp     x8, x9, [sp], #16
-
-    mov     x15, #0
-L_vts_ll_cc:
-    ldrb    w12, [x14, x15]
-    cbz     w12, L_vts_ll_cd
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-    add     x15, x15, #1
-    b       L_vts_ll_cc
-L_vts_ll_cd:
-    mov     x0, x14
-    stp     x8, x9, [sp, #-16]!
-    stp     x10, x11, [sp, #-16]!
-    str     x20, [sp, #-16]!
-    bl      _free
-    ldr     x20, [sp], #16
-    ldp     x10, x11, [sp], #16
-    ldp     x8, x9, [sp], #16
-
-    add     x11, x11, #1
+    add     x22, x22, #1
     b       L_vts_ll
 
 L_vts_ll_end:
-    mov     w12, #']'
-    strb    w12, [x20, x9]
-    add     x9, x9, #1
-    strb    wzr, [x20, x9]
+    mov     w9, #']'               // and the NUL in the upper byte
+    strh    w9, [x20, x21]
     mov     x0, x20
+    ldp     x23, x24, [sp], #16
+    ldp     x21, x22, [sp], #16
 
 L_vts_done:
     ldp     x19, x20, [sp], #16
