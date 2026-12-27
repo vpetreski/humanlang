@@ -1209,7 +1209,10 @@ and eval_binop state env line op left_expr right_expr =
       (match lv, rv with
        | VNumber a, VNumber b ->
          if b = 0.0 then err "Division by zero"
-         else VNumber (Float.rem a b)
+         else
+           (* Float.rem takes the sign of the dividend; the spec wants the divisor's *)
+           let rem = Float.rem a b in
+           VNumber (if rem <> 0.0 && (rem < 0.0) <> (b < 0.0) then rem +. b else rem)
        | _ -> err "Operands of 'modulo' must be numbers")
     | OpEq ->
       VBool (values_equal lv rv)

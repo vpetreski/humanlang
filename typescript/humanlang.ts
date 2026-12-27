@@ -1891,7 +1891,10 @@ class Interpreter {
           if (right.value === 0) {
             throw new HumanlangError(expr.line, "Division by zero");
           }
-          return { type: "number", value: left.value % right.value };
+          // % takes the sign of the dividend; the spec wants the divisor's
+          const rem = left.value % right.value;
+          const wrongSign = rem !== 0 && rem < 0 !== right.value < 0;
+          return { type: "number", value: wrongSign ? rem + right.value : rem };
       }
     }
 

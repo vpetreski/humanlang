@@ -160,6 +160,30 @@ tests:
     output: |
       2
 
+  - name: "modulo takes the sign of the divisor"
+    program: |
+      print (0 minus 7) modulo 3
+      print 7 modulo (0 minus 3)
+      print (0 minus 7) modulo (0 minus 3)
+      print (0 minus 6) modulo 3
+      print 6 modulo (0 minus 3)
+    output: |
+      2
+      -2
+      -1
+      0
+      0
+
+  - name: "modulo with decimals"
+    program: |
+      print 5.5 modulo 2
+      print (0 minus 5.5) modulo 2
+      print 7 modulo 2.5
+    output: |
+      1.5
+      0.5
+      2
+
   - name: "arithmetic with variables"
     program: |
       set x to 10

@@ -1514,7 +1514,9 @@ const Interpreter = struct {
                 const l = self.numBin(lv);
                 const r = self.numBin(rv);
                 if (r == 0) self.die("Division by zero", .{});
-                break :blk .{ .number = @mod(l, r) };
+                // @mod wants a positive divisor; the result takes the divisor's sign
+                const rem = @rem(l, r);
+                break :blk .{ .number = if (rem != 0 and (rem < 0) != (r < 0)) rem + r else rem };
             },
             .eq => .{ .boolean = self.valsEq(lv, rv) },
             .neq => .{ .boolean = !self.valsEq(lv, rv) },

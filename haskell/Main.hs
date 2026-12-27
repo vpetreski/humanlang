@@ -1128,7 +1128,10 @@ evalBinOp OpDivBy (VNumber _) (VNumber 0) ln = rtError ln "division by zero"
 evalBinOp OpDivBy (VNumber a) (VNumber b) _ = return $ VNumber (a / b)
 evalBinOp OpModulo (VNumber a) (VNumber b) ln
   | b == 0    = rtError ln "division by zero"
-  | otherwise = return $ VNumber (fromIntegral (mod (round a :: Integer) (round b :: Integer)))
+  | otherwise = return $ VNumber (fromRational (ra - fromInteger (floor (ra / rb)) * rb))
+  where
+    ra = toRational a
+    rb = toRational b
 evalBinOp OpEq a b _ = do
   eq <- valuesEqual a b
   return $ VBool eq

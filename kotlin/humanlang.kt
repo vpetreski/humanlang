@@ -1169,7 +1169,7 @@ class Interpreter {
             "modulo" -> {
                 requireNumbers(left, right, node.line)
                 if ((right as Double) == 0.0) throw RuntimeError("Error on line ${node.line}: division by zero")
-                (left as Double) % right
+                (left as Double).mod(right)
             }
             "is_equal_to" -> valuesEqual(left, right)
             "is_not_equal_to" -> !valuesEqual(left, right)

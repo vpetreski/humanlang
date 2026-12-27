@@ -4524,10 +4524,16 @@ L_ee_a_div:
 L_ee_a_mod:
     fcmp    d1, #0.0
     b.eq    L_ee_divzero
-    fdiv    d2, d0, d1
-    frintm  d2, d2
-    fmul    d2, d2, d1
-    fsub    d0, d0, d2
+    // fmod takes the sign of the dividend; the spec wants the divisor's
+    str     d1, [sp, #-16]!
+    bl      _fmod
+    ldr     d1, [sp], #16
+    fcmp    d0, #0.0
+    b.eq    L_ee_a_done
+    fmul    d2, d0, d1
+    fcmp    d2, #0.0
+    b.ge    L_ee_a_done            // same sign
+    fadd    d0, d0, d1
 
 L_ee_a_done:
     add     sp, sp, #64
