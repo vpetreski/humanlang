@@ -1333,8 +1333,9 @@ class Interpreter:
         end = self.eval_expr(expr.end, env)
         if not isinstance(start, float) or not isinstance(end, float):
             raise RuntimeError_("Slice indices must be numbers", expr.line)
-        s = int(start)
-        e = int(end)
+        # Python counts negative indices from the end; the language clamps them.
+        s = max(0, int(start))
+        e = max(0, int(end))
         if isinstance(target, str):
             return target[s:e]
         if isinstance(target, list):

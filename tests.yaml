@@ -212,6 +212,32 @@ tests:
     output: |
       5
 
+  - name: "string length counts characters"
+    program: |
+      print length of "héllo, 🌍"
+    output: |
+      8
+
+  - name: "string slice counts characters"
+    program: |
+      print slice of "héllo, 🌍!" from 1 to 8
+    output: |
+      éllo, 🌍
+
+  - name: "string slice clamps to the string"
+    program: |
+      print slice of "héllo" from 3 to 99
+    output: |
+      lo
+
+  - name: "slice clamps a negative start"
+    program: |
+      print slice of "héllo" from (0 minus 2) to 3
+      print slice of [1, 2, 3] from (0 minus 1) to 2
+    output: |
+      hél
+      [1, 2]
+
   - name: "string contains true"
     program: |
       print "hello world" contains "world"
@@ -551,6 +577,16 @@ tests:
     output: |
       10
       30
+
+  - name: "list slice clamps to the list"
+    program: |
+      print slice of [1, 2, 3] from 1 to 9
+      print slice of [1, 2, 3] from 5 to 9
+      print slice of [1, 2, 3] from 2 to 1
+    output: |
+      [2, 3]
+      []
+      []
 
   - name: "list length"
     program: |

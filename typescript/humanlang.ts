@@ -2064,7 +2064,7 @@ class Interpreter {
   private evalLengthOf(expr: LengthOfExpr, env: Environment): Value {
     const val = this.evaluate(expr.expr, env);
     if (val.type === "string") {
-      return { type: "number", value: val.value.length };
+      return { type: "number", value: [...val.value].length };
     }
     if (val.type === "list") {
       return { type: "number", value: val.value.length };
@@ -2122,11 +2122,12 @@ class Interpreter {
       throw new HumanlangError(expr.line, "Slice indices must be numbers");
     }
 
-    const from = fromVal.value;
-    const to = toVal.value;
+    const from = Math.max(0, fromVal.value);
+    const to = Math.max(0, toVal.value);
 
     if (target.type === "string") {
-      return { type: "string", value: target.value.slice(from, to) };
+      // Spreading splits by code point; String.slice counts UTF-16 units.
+      return { type: "string", value: [...target.value].slice(from, to).join("") };
     }
     if (target.type === "list") {
       return { type: "list", value: target.value.slice(from, to) };

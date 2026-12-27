@@ -216,6 +216,8 @@ Short-circuit evaluation: `a and b` does not evaluate `b` if `a` is false. `a or
 | Contains | `s contains sub` | `"hello" contains "ell"` → `true` |
 | Slice | `slice of s from i to j` | `slice of "hello" from 1 to 3` → `"el"` |
 
+Strings are sequences of Unicode code points: `length of "héllo"` is `5`, and slice indices count characters, not bytes. Slice bounds outside a string or list are clamped to it.
+
 `joined with` automatically converts non-string values to their string representation:
 ```
 "The answer is " joined with 42

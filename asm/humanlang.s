@@ -4267,6 +4267,46 @@ L_ea_err:
     bl      _die_err
 
 // =============================================================================
+// _utf8_length: x0=string -> x0=number of characters
+// A character starts at every byte that is not a continuation byte (10xxxxxx).
+// =============================================================================
+_utf8_length:
+    mov     x9, x0
+    mov     x0, #0
+L_ul_next:
+    ldrb    w10, [x9], #1
+    cbz     w10, L_ul_done
+    and     w10, w10, #0xC0
+    cmp     w10, #0x80
+    cinc    x0, x0, ne
+    b       L_ul_next
+L_ul_done:
+    ret
+
+// =============================================================================
+// _utf8_offset: x0=string, x1=character index -> x0=byte offset
+// A negative index gives 0; an index past the end gives the byte length.
+// =============================================================================
+_utf8_offset:
+    mov     x9, #0
+L_uo_next:
+    cmp     x1, #0
+    b.le    L_uo_done
+    ldrb    w10, [x0, x9]
+    cbz     w10, L_uo_done
+    sub     x1, x1, #1
+L_uo_skip:
+    add     x9, x9, #1
+    ldrb    w10, [x0, x9]
+    and     w10, w10, #0xC0
+    cmp     w10, #0x80
+    b.eq    L_uo_skip
+    b       L_uo_next
+L_uo_done:
+    mov     x0, x9
+    ret
+
+// =============================================================================
 // _eval_expr: x0=node, x1=out_val_ptr(32 bytes)
 // =============================================================================
 _eval_expr:
@@ -4687,7 +4727,7 @@ L_ee_p_len:
     b       L_ee_done
 L_ee_pl_str:
     ldr     x0, [x20, #VAL_DATA]
-    bl      _strlen
+    bl      _utf8_length
     scvtf   d0, x0
     mov     x0, x20
     bl      _val_number
@@ -5047,6 +5087,15 @@ L_ee_slice:
     b       L_ee_done
 
 L_ee_sl_str:
+    // Turn both character indices into byte offsets, clamped to the string.
+    ldr     x0, [sp, #VAL_DATA]
+    mov     x1, x21
+    bl      _utf8_offset
+    mov     x21, x0
+    ldr     x0, [sp, #VAL_DATA]
+    mov     x1, x22
+    bl      _utf8_offset
+    mov     x22, x0
     ldr     x8, [sp, #VAL_DATA]
     sub     x9, x22, x21
     cmp     x9, #0
@@ -5081,6 +5130,12 @@ L_ee_sl_empty_s:
     b       L_ee_done
 
 L_ee_sl_list:
+    // Clamp both indices to 0..length before touching the items.
+    ldr     x9, [sp, #VAL_LEN]
+    cmp     x21, #0
+    csel    x21, x21, xzr, gt
+    cmp     x22, x9
+    csel    x22, x22, x9, lt
     ldr     x8, [sp, #VAL_DATA]
     sub     x10, x22, x21
     cmp     x10, #0

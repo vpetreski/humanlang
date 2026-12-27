@@ -1153,6 +1153,30 @@ const FuncDef = struct {
 // Interpreter
 // ============================================================================
 
+// Strings are UTF-8 bytes; the language indexes them by character.
+fn isUtf8Continuation(byte: u8) bool {
+    return byte & 0xC0 == 0x80;
+}
+
+fn utf8Length(s: []const u8) usize {
+    var count: usize = 0;
+    for (s) |byte| {
+        if (!isUtf8Continuation(byte)) count += 1;
+    }
+    return count;
+}
+
+/// Byte offset of the character at `index`, clamped to the string.
+fn utf8Offset(s: []const u8, index: i64) usize {
+    var remaining = index;
+    var i: usize = 0;
+    while (remaining > 0 and i < s.len) : (remaining -= 1) {
+        i += 1;
+        while (i < s.len and isUtf8Continuation(s[i])) i += 1;
+    }
+    return i;
+}
+
 const Interpreter = struct {
     alloc: Allocator,
     funcs: std.StringHashMap(FuncDef),
@@ -1403,8 +1427,8 @@ const Interpreter = struct {
                 const ti: i64 = @intFromFloat(self.asNum(self.eval(s.to, env)));
                 return switch (tgt) {
                     .string => |str| blk: {
-                        const from_u: usize = @intCast(@max(0, fi));
-                        const to_u: usize = @intCast(@min(@as(i64, @intCast(str.len)), ti));
+                        const from_u = utf8Offset(str, fi);
+                        const to_u = utf8Offset(str, ti);
                         if (from_u >= to_u) break :blk .{ .string = "" };
                         break :blk .{ .string = self.dupeStr(str[from_u..to_u]) catch self.die("Out of memory", .{}) };
                     },
@@ -1531,7 +1555,7 @@ const Interpreter = struct {
                 else => self.die("lowercase of requires string", .{}),
             },
             .length => switch (v) {
-                .string => |s| .{ .number = @floatFromInt(s.len) },
+                .string => |s| .{ .number = @floatFromInt(utf8Length(s)) },
                 .list => |lst| .{ .number = @floatFromInt(lst.items.len) },
                 else => self.die("length of requires string or list", .{}),
             },

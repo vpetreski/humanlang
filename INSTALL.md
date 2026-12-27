@@ -45,17 +45,17 @@ After generation, run the test suite. All tests must pass:
 - 7 printing tests
 - 5 variable tests
 - 12 arithmetic tests
-- 9 string tests
+- 13 string tests
 - 9 comparison tests
 - 5 logical operator tests
 - 6 conditional tests
 - 8 loop tests
 - 8 function tests
-- 8 list tests
+- 9 list tests
 - 4 type conversion tests
 - 5 combined/complex tests
 
-**Total: 86 test cases.**
+**Total: 91 test cases.**
 
 ## Why a Ghost Language?
 
