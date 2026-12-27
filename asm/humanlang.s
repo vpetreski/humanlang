@@ -3085,7 +3085,11 @@ L_es_search:
     ldr     x13, [x12, #ENVVAR_NAME]
     mov     x0, x20
     mov     x1, x13
+    stp     x8, x9, [sp, #-32]!
+    str     x10, [sp, #16]
     bl      _strcmp
+    ldr     x10, [sp, #16]
+    ldp     x8, x9, [sp], #32
     cbz     x0, L_es_found
     add     x10, x10, #1
     b       L_es_search
@@ -3160,7 +3164,11 @@ L_eg_search:
     ldr     x13, [x12, #ENVVAR_NAME]
     mov     x0, x20
     mov     x1, x13
+    stp     x8, x9, [sp, #-32]!
+    str     x10, [sp, #16]
     bl      _strcmp
+    ldr     x10, [sp, #16]
+    ldp     x8, x9, [sp], #32
     cbz     x0, L_eg_found
     add     x10, x10, #1
     b       L_eg_search
@@ -3883,9 +3891,10 @@ L_eif_oi:
     add     x12, x12, #8
     ldr     x14, [x20, x12]
 
-    sub     sp, sp, #48
+    sub     sp, sp, #64
     str     x10, [sp, #32]
     str     x11, [sp, #40]
+    str     x14, [sp, #48]
     mov     x0, x13
     mov     x1, sp
     bl      _eval_expr
@@ -3895,7 +3904,8 @@ L_eif_oi:
     ldr     x9, [sp, #VAL_DATA]
     ldr     x10, [sp, #32]
     ldr     x11, [sp, #40]
-    add     sp, sp, #48
+    ldr     x14, [sp, #48]
+    add     sp, sp, #64
     cbnz    x9, L_eif_oi_match
 
     add     x11, x11, #1
@@ -3905,7 +3915,7 @@ L_eif_oi_match:
     bl      _interpret_block
     b       L_eif_done
 L_eif_oi_err:
-    add     sp, sp, #48
+    add     sp, sp, #64
     b       L_eif_err2
 
 L_eif_else:
@@ -4237,7 +4247,9 @@ L_ea_grow:
     mov     x0, x8
     mov     x1, #VAL_SIZE
     mul     x1, x10, x1
+    str     x10, [sp, #-16]!
     bl      _realloc
+    ldr     x10, [sp], #16
     mov     x8, x0
     str     x8, [x20, #VAL_DATA]
     str     x10, [x20, #VAL_CAP]
@@ -4838,30 +4850,28 @@ L_ee_joined:
     mov     x22, x0
     add     sp, sp, #32
 
+    sub     sp, sp, #16
     mov     x0, x21
     bl      _strlen
-    mov     x9, x0
+    str     x0, [sp]
     mov     x0, x22
     bl      _strlen
-    add     x10, x0, x9
-    add     x10, x10, #1
-    mov     x0, x10
+    ldr     x9, [sp]
+    add     x0, x0, x9
+    add     x0, x0, #1
     bl      _malloc
-    mov     x9, x0
-    mov     x0, x9
+    str     x0, [sp]
     mov     x1, x21
     bl      _strcpy
-    mov     x0, x9
+    ldr     x0, [sp]
     mov     x1, x22
     bl      _strcat
     mov     x0, x21
-    str     x9, [sp, #-16]!
     bl      _free
     mov     x0, x22
     bl      _free
-    ldr     x9, [sp], #16
     mov     x0, x20
-    mov     x1, x9
+    ldr     x1, [sp], #16
     bl      _val_string
     b       L_ee_done
 
