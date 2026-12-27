@@ -8,7 +8,7 @@ BINARY="$SCRIPT_DIR/target/release/humanlang"
 # Build
 echo "Building humanlang..."
 cd "$SCRIPT_DIR"
-cargo build --release 2>&1 | grep -E "^(error|warning:.*error)" || true
+cargo build --release --quiet || exit 1
 echo ""
 
 if [ ! -f "$BINARY" ]; then

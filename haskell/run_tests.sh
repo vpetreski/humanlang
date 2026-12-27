@@ -8,7 +8,7 @@ BINARY="$SCRIPT_DIR/humanlang"
 # Build
 echo "Building humanlang (Haskell)..."
 cd "$SCRIPT_DIR"
-ghc -O2 -o humanlang Main.hs 2>&1
+ghc -O2 -o humanlang Main.hs 2>&1 || exit 1
 echo ""
 
 if [ ! -f "$BINARY" ]; then
