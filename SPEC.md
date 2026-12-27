@@ -175,7 +175,9 @@ Numbers are 64-bit floating point (IEEE 754 double). An integer prints with all 
 
 Left-to-right associativity within the same precedence level.
 
-Division by zero is a runtime error.
+Division by zero is a runtime error, for `modulo` too.
+
+The result of `modulo` has the sign of the divisor: `(0 minus 7) modulo 3` → `2`, `7 modulo (0 minus 3)` → `-2`. It also works on decimals: `5.5 modulo 2` → `1.5`.
 
 ### Comparison
 

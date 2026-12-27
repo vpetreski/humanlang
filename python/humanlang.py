@@ -1193,7 +1193,6 @@ class Interpreter:
                 raise RuntimeError_("Arithmetic requires numbers", expr.line)
             if right == 0:
                 raise RuntimeError_("Division by zero", expr.line)
-            # Use fmod-style that matches Python % for positive numbers
             return left % right
 
         # Comparisons

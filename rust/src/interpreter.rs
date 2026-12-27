@@ -601,7 +601,10 @@ impl Interpreter {
                         if *b == 0.0 {
                             Err(self.error("division by zero"))
                         } else {
-                            Ok(Value::Number(a % b))
+                            // % takes the sign of the dividend; the spec wants the divisor's
+                            let rem = a % b;
+                            let wrong_sign = rem != 0.0 && (rem < 0.0) != (*b < 0.0);
+                            Ok(Value::Number(if wrong_sign { rem + b } else { rem }))
                         }
                     }
                 }
