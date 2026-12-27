@@ -36,26 +36,18 @@ Pick your language. Pick your location. Copy, paste, go.
 |------|---------|
 | SPEC.md | Complete language specification with EBNF grammar |
 | tests.yaml | Language-agnostic test cases (program → expected output) |
+| run_tests.py | Runs tests.yaml against any implementation |
 | examples/ | Example humanlang programs |
 
 ## Verification
 
-After generation, run the test suite. All tests must pass:
+After generation, run every case in `tests.yaml` against your interpreter. All of them must pass:
 
-- 7 printing tests
-- 5 variable tests
-- 12 arithmetic tests
-- 13 string tests
-- 9 comparison tests
-- 5 logical operator tests
-- 6 conditional tests
-- 8 loop tests
-- 8 function tests
-- 9 list tests
-- 4 type conversion tests
-- 5 combined/complex tests
+```bash
+python3 run_tests.py ./my-humanlang
+```
 
-**Total: 91 test cases.**
+`run_tests.py` appends the path of a `.hl` file to the command you give it and compares stdout byte for byte.
 
 ## Why a Ghost Language?
 

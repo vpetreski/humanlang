@@ -45,9 +45,5 @@ jobs:
         with:
           version: 0.15.2
 
-      - name: Install PyYAML
-        if: matrix.language == 'asm'
-        run: python3 -m pip install --break-system-packages pyyaml
-
       - name: Build and run tests.yaml
         run: bash ${{ matrix.language }}/run_tests.sh
