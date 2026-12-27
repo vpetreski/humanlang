@@ -1098,8 +1098,17 @@ class Interpreter {
                 val f = from.toInt()
                 val t = to.toInt()
                 when (target) {
-                    is String -> target.substring(f, t)
-                    is List<*> -> target.subList(f, t).toMutableList()
+                    is String -> {
+                        // Indices count code points, not UTF-16 units.
+                        val length = target.codePointCount(0, target.length)
+                        val first = f.coerceIn(0, length)
+                        val last = t.coerceIn(first, length)
+                        target.substring(target.offsetByCodePoints(0, first), target.offsetByCodePoints(0, last))
+                    }
+                    is List<*> -> {
+                        val first = f.coerceIn(0, target.size)
+                        target.subList(first, t.coerceIn(first, target.size)).toMutableList()
+                    }
                     else -> throw RuntimeError("Error on line ${node.line}: 'slice' requires a string or list")
                 }
             }
@@ -1216,7 +1225,7 @@ class Interpreter {
                 operand.lowercase()
             }
             "length_of" -> when (operand) {
-                is String -> operand.length.toDouble()
+                is String -> operand.codePointCount(0, operand.length).toDouble()
                 is List<*> -> operand.size.toDouble()
                 else -> throw RuntimeError("Error on line ${node.line}: 'length of' requires a string or list")
             }

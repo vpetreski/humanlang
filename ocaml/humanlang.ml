@@ -974,6 +974,24 @@ let rec env_set_scoped env name value =
 (* String contains (no Str dependency)                                       *)
 (* ========================================================================= *)
 
+(* Strings are UTF-8 bytes; the language indexes them by character. *)
+let is_utf8_continuation c = Char.code c land 0xC0 = 0x80
+
+let utf8_length s =
+  let count = ref 0 in
+  String.iter (fun c -> if not (is_utf8_continuation c) then incr count) s;
+  !count
+
+(* Byte offset of the character at [index], clamped to the string. *)
+let utf8_offset s index =
+  let len = String.length s in
+  let rec skip_continuation i =
+    if i < len && is_utf8_continuation s.[i] then skip_continuation (i + 1) else i in
+  let rec go i remaining =
+    if remaining <= 0 || i >= len then i
+    else go (skip_continuation (i + 1)) (remaining - 1) in
+  go 0 index
+
 let string_contains haystack needle =
   let hl = String.length haystack in
   let nl = String.length needle in
@@ -1078,7 +1096,7 @@ let rec eval_expr (state : interp_state) (env : env) (line : int) (e : expr) : v
         | _ -> err "lowercase requires a string")
      | PrefLength ->
        (match v with
-        | VString s -> VNumber (float_of_int (String.length s))
+        | VString s -> VNumber (float_of_int (utf8_length s))
         | VList items -> VNumber (float_of_int (List.length !items))
         | _ -> err "length requires a string or list")
      | PrefFirst ->
@@ -1122,11 +1140,10 @@ let rec eval_expr (state : interp_state) (env : env) (line : int) (e : expr) : v
        let ti = int_of_float t in
        (match target with
         | VString s ->
-          let len = String.length s in
-          let fi = max 0 fi in
-          let ti = min len ti in
-          if fi >= ti then VString ""
-          else VString (String.sub s fi (ti - fi))
+          let first = utf8_offset s fi in
+          let last = utf8_offset s ti in
+          if first >= last then VString ""
+          else VString (String.sub s first (last - first))
         | VList items ->
           let len = List.length !items in
           let fi = max 0 fi in

@@ -479,7 +479,7 @@ impl Interpreter {
             Expr::LengthOf(expr) => {
                 let val = self.eval_expr(expr)?;
                 match val {
-                    Value::Str(s) => Ok(Value::Number(s.len() as f64)),
+                    Value::Str(s) => Ok(Value::Number(s.chars().count() as f64)),
                     Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
                     _ => Err("Error: 'length of' requires a string or list".to_string()),
                 }

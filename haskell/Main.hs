@@ -1087,7 +1087,7 @@ evalExpr (ESlice targetExpr fromExpr toExpr) st ln = do
   toVal <- evalExpr toExpr st ln
   case (fromVal, toVal) of
     (VNumber f, VNumber t) -> do
-      let from' = round f :: Int
+      let from' = max 0 (round f) :: Int
           to' = round t :: Int
       case target of
         VString s -> return (VString (take (to' - from') (drop from' s)))
