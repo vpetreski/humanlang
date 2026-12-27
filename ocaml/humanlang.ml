@@ -1026,7 +1026,8 @@ let format_value v =
     match v with
     | VNumber n ->
       if Float.is_integer n && Float.is_finite n then
-        string_of_int (int_of_float n)
+        (* Every digit; adding 0.0 turns negative zero into zero *)
+        Printf.sprintf "%.0f" (n +. 0.0)
       else begin
         (* Up to 6 decimal places, no trailing zeros *)
         let s = Printf.sprintf "%.6f" n in
@@ -1035,7 +1036,8 @@ let format_value v =
         let i = ref (len - 1) in
         while !i > 0 && s.[!i] = '0' do i := !i - 1 done;
         if s.[!i] = '.' then i := !i - 1;
-        String.sub s 0 (!i + 1)
+        let s = String.sub s 0 (!i + 1) in
+        if s = "-0" then "0" else s
       end
     | VString s -> s
     | VBool b -> if b then "true" else "false"

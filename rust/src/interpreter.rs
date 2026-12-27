@@ -32,13 +32,14 @@ impl fmt::Display for Value {
         match self {
             Value::Number(n) => {
                 if n.fract() == 0.0 && n.is_finite() {
-                    write!(f, "{}", *n as i64)
+                    // Every digit; adding 0.0 turns negative zero into zero
+                    write!(f, "{:.0}", *n + 0.0)
                 } else {
                     // Up to 6 decimal places, no trailing zeros
                     let s = format!("{:.6}", n);
                     let s = s.trim_end_matches('0');
                     let s = s.trim_end_matches('.');
-                    write!(f, "{}", s)
+                    write!(f, "{}", if s == "-0" { "0" } else { s })
                 }
             }
             Value::Str(s) => write!(f, "{}", s),

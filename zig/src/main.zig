@@ -1708,9 +1708,12 @@ const Interpreter = struct {
 
     fn fmtNum(self: *Interpreter, n: f64) []const u8 {
         // Integer check
-        if (@rem(n, 1.0) == 0.0 and @abs(n) < 1e15) {
-            const i: i64 = @intFromFloat(n);
-            const s = std.fmt.allocPrint(self.alloc, "{d}", .{i}) catch self.die("Out of memory", .{});
+        if (@rem(n, 1.0) == 0.0) {
+            // A big integer keeps every digit of the largest f64
+            var limbs: [std.math.big.int.calcTwosCompLimbCount(1025)]std.math.big.Limb = undefined;
+            var i = std.math.big.int.Mutable.init(&limbs, 0);
+            _ = i.setFloat(n, .trunc);
+            const s = i.toConst().toStringAlloc(self.alloc, 10, .lower) catch self.die("Out of memory", .{});
             self.str_arena.append(self.alloc, @constCast(s)) catch self.die("Out of memory", .{});
             return s;
         }
@@ -1722,6 +1725,7 @@ const Interpreter = struct {
             while (len > 0 and s[len - 1] == '0') len -= 1;
             if (len > 0 and s[len - 1] == '.') len -= 1;
         }
+        if (std.mem.eql(u8, s[0..len], "-0")) return "0";
         return s[0..len];
     }
 

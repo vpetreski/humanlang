@@ -908,11 +908,11 @@ def format_value(val):
     if isinstance(val, float):
         if val == float('inf') or val == float('-inf') or val != val:
             return str(val)
-        if val == int(val) and not (val == 0.0 and math.copysign(1, val) < 0):
+        if val == int(val):
             return str(int(val))
         # Up to 6 decimal places, no trailing zeros
         formatted = f'{val:.6f}'.rstrip('0').rstrip('.')
-        return formatted
+        return '0' if formatted == '-0' else formatted
     if isinstance(val, str):
         return val
     if isinstance(val, list):

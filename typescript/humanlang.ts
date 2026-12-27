@@ -1412,7 +1412,8 @@ function formatValue(val: Value): string {
   switch (val.type) {
     case "number": {
       if (Number.isInteger(val.value)) {
-        return String(val.value);
+        // String() switches to an exponent at 1e21; BigInt keeps every digit.
+        return BigInt(val.value).toString();
       }
       // Up to 6 decimal places, no trailing zeros
       let s = val.value.toFixed(6);
@@ -1421,7 +1422,7 @@ function formatValue(val: Value): string {
         s = s.replace(/0+$/, "");
         s = s.replace(/\.$/, "");
       }
-      return s;
+      return s === "-0" ? "0" : s;
     }
     case "string":
       return val.value;

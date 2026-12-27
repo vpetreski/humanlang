@@ -192,7 +192,7 @@
 str_rb:     .asciz "rb"
 
 // Format strings
-fmt_int:    .asciz "%lld"
+fmt_int:    .asciz "%.0f"
 fmt_float:  .asciz "%.6f"
 fmt_true:   .asciz "true"
 fmt_false:  .asciz "false"
@@ -315,28 +315,13 @@ dbg_interp:     .asciz "DBG: interp OK"
 // Variadic call wrappers (Apple ARM64 ABI: varargs go on stack)
 // =============================================================================
 
-// _printf_int: printf(fmt, int_val) — x0=fmt, x1=val
-_printf_int:
+// _printf_str: printf(fmt, str) — x0=fmt, x1=str
+_printf_str:
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
     sub     sp, sp, #16
     str     x1, [sp]
     bl      _printf
-    add     sp, sp, #16
-    ldp     x29, x30, [sp], #16
-    ret
-
-// _printf_str: printf(fmt, str) — x0=fmt, x1=str
-_printf_str:
-    b       _printf_int
-
-// _snprintf_int: snprintf(buf, n, fmt, val) — x0=buf, x1=n, x2=fmt, x3=val
-_snprintf_int:
-    stp     x29, x30, [sp, #-16]!
-    mov     x29, sp
-    sub     sp, sp, #16
-    str     x3, [sp]
-    bl      _snprintf
     add     sp, sp, #16
     ldp     x29, x30, [sp], #16
     ret
@@ -3294,44 +3279,62 @@ _val_list:     // x0=out, x1=data, x2=len, x3=cap
     str     x3, [x0, #VAL_CAP]
     ret
 
+// Room for the largest double: 309 digits, a sign and the terminating NUL.
+.equ NUM_BUF, 320
+
 // =============================================================================
 // _print_number: d0 = number
 // =============================================================================
 _print_number:
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
-    str     d8, [sp, #-16]!
-
-    fmov    d8, d0
-    fcvtzs  x9, d8
-    scvtf   d1, x9
-    fcmp    d8, d1
-    b.ne    L_pn_dec
-
-    // Integer
-    adrp    x0, fmt_int@PAGE
-    add     x0, x0, fmt_int@PAGEOFF
-    mov     x1, x9
-    bl      _printf_int
-    b       L_pn_done
-
-L_pn_dec:
-    sub     sp, sp, #64
+    sub     sp, sp, #NUM_BUF
     mov     x0, sp
-    mov     x1, #63
-    adrp    x2, fmt_float@PAGE
-    add     x2, x2, fmt_float@PAGEOFF
-    fmov    d0, d8
-    bl      _snprintf_float
-    // Strip trailing zeros
-    mov     x0, sp
-    bl      _strip_trailing_zeros
+    bl      _format_number
     mov     x0, sp
     bl      _fputs_stdout
-    add     sp, sp, #64
+    add     sp, sp, #NUM_BUF
+    ldp     x29, x30, [sp], #16
+    ret
 
-L_pn_done:
-    ldr     d8, [sp], #16
+// =============================================================================
+// _format_number: x0 = buffer of NUM_BUF bytes, d0 = number
+// =============================================================================
+_format_number:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    str     x19, [sp, #-16]!
+    mov     x19, x0
+    mov     x1, #NUM_BUF
+    frintz  d1, d0
+    fcmp    d0, d1
+    b.ne    L_fn_dec
+
+    // Integer: every digit. Adding 0.0 turns negative zero into zero.
+    movi    d1, #0
+    fadd    d0, d0, d1
+    adrp    x2, fmt_int@PAGE
+    add     x2, x2, fmt_int@PAGEOFF
+    bl      _snprintf_float
+    b       L_fn_done
+
+L_fn_dec:
+    adrp    x2, fmt_float@PAGE
+    add     x2, x2, fmt_float@PAGEOFF
+    bl      _snprintf_float
+    mov     x0, x19
+    bl      _strip_trailing_zeros
+    // A tiny negative number rounds to "-0"; print "0".
+    ldr     w9, [x19]
+    and     w9, w9, #0xffffff
+    mov     w10, #0x302d           // "-0", little-endian
+    cmp     w9, w10
+    b.ne    L_fn_done
+    mov     w9, #'0'
+    strh    w9, [x19]
+
+L_fn_done:
+    ldr     x19, [sp], #16
     ldp     x29, x30, [sp], #16
     ret
 
@@ -3526,36 +3529,13 @@ _value_to_string:
     b       L_vts_done
 
 L_vts_num:
-    ldr     d0, [x19, #VAL_DATA]
-    fcvtzs  x9, d0
-    scvtf   d1, x9
-    fcmp    d0, d1
-    b.ne    L_vts_num_dec
-    sub     sp, sp, #64
+    sub     sp, sp, #NUM_BUF
     mov     x0, sp
-    mov     x1, #63
-    adrp    x2, fmt_int@PAGE
-    add     x2, x2, fmt_int@PAGEOFF
-    mov     x3, x9
-    bl      _snprintf_int
+    ldr     d0, [x19, #VAL_DATA]
+    bl      _format_number
     mov     x0, sp
     bl      _strdup
-    add     sp, sp, #64
-    b       L_vts_done
-
-L_vts_num_dec:
-    sub     sp, sp, #64
-    mov     x0, sp
-    mov     x1, #63
-    adrp    x2, fmt_float@PAGE
-    add     x2, x2, fmt_float@PAGEOFF
-    ldr     d0, [x19, #VAL_DATA]
-    bl      _snprintf_float
-    mov     x0, sp
-    bl      _strip_trailing_zeros
-    mov     x0, sp
-    bl      _strdup
-    add     sp, sp, #64
+    add     sp, sp, #NUM_BUF
     b       L_vts_done
 
 L_vts_str:
